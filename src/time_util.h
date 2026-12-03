@@ -7,6 +7,7 @@
 #ifndef FPVUE_TIME_UTIL_H
 #define FPVUE_TIME_UTIL_H
 
+#include <stdio.h>
 #include <time.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -14,7 +15,7 @@
 /**
  * @return milliseconds
  */
-uint64_t get_time_ms() {
+inline uint64_t get_time_ms() {
     struct timespec spec;
     if (clock_gettime(1, &spec) == -1) { /* 1 is CLOCK_MONOTONIC */
         abort();
@@ -22,7 +23,7 @@ uint64_t get_time_ms() {
     return spec.tv_sec * 1000 + spec.tv_nsec / 1e6;
 }
 
-void print_time_ms(const char* tag,uint64_t ms){
+inline void print_time_ms(const char* tag,uint64_t ms){
     printf("%s %dms\n",tag,(int)ms);
 }
 
@@ -37,7 +38,7 @@ struct TSAccumulator{
 };
 
 
-void accumulate_and_print(const char *tag,uint64_t ms,struct TSAccumulator* tsAccumulator){
+inline void accumulate_and_print(const char *tag,uint64_t ms,struct TSAccumulator* tsAccumulator){
     if(ms>tsAccumulator->max_ms){
         tsAccumulator->max_ms=ms;
     }

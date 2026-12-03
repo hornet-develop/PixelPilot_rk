@@ -25,6 +25,17 @@ set(SOURCE_FILES
         src/dvr/storage_guard.cpp
         src/dvr/dvr.cpp
         src/main.cpp
+        src/app/application.cpp
+        src/app/runtime_state.cpp
+        src/app/signals.cpp
+        src/decoder/frame_buffers.cpp
+        src/decoder/frame_thread.cpp
+        src/decoder/mpp_decoder.cpp
+        src/display/display_thread.cpp
+        src/display/drm_display.cpp
+        src/display/writeback_capture.cpp
+        src/encoder/encoding_pipeline.cpp
+        src/video_stream.cpp
         src/wfbcli.cpp
         src/socket_handler.cpp
         src/config/command_line.cpp

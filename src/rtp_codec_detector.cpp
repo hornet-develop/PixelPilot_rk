@@ -15,7 +15,7 @@
 #include "rtp-demuxer.h"
 #include "common.h"
 
-extern int signal_flag;
+#include "app/runtime_state.hpp"
 
 static VideoCodec detect_rtp_codec(const uint8_t* payload, int payload_len)
 {
@@ -155,7 +155,7 @@ VideoCodec RtpCodecDecoder::detect_codec(int socket_fd)
         return VideoCodec::UNKNOWN;
     }
 
-    while (m_running->load() && !signal_flag && detected_codec == VideoCodec::UNKNOWN) {
+    while (m_running->load() && !runtime::signal_flag && detected_codec == VideoCodec::UNKNOWN) {
         int ret = poll(fds, 1, 5000);
         if (ret < 0) { if (errno == EINTR) continue; perror("poll"); break; }
         if (ret == 0) continue;

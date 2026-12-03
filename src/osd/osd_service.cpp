@@ -11,16 +11,7 @@ extern "C" {
 #include <cairo.h>
 #include <spdlog/spdlog.h>
 
-// -----------------------------------------------------------------------------
-// Display integration
-// -----------------------------------------------------------------------------
-
-extern pthread_mutex_t video_mutex;
-extern pthread_cond_t video_cond;
-extern std::atomic<bool> video_present;
-
-extern pthread_mutex_t osd_mutex;
-extern bool osd_update_ready;
+#include "../app/runtime_state.hpp"
 
 // -----------------------------------------------------------------------------
 // OsdService
@@ -158,7 +149,7 @@ void OsdService::paintBuffer(modeset_buf *buf) {
     cairo_paint(cr);
     cairo_restore(cr);
 
-    if (!video_present.load()) {
+    if (!runtime::video_present.load()) {
         osd_.drawScreensaver(cr);
     }
 
@@ -176,22 +167,14 @@ void OsdService::refresh() {
 
     paintBuffer(buf);
 
-    int ret = pthread_mutex_lock(&osd_mutex);
+    int ret = pthread_mutex_lock(&runtime::osd_plane_mutex());
     assert(!ret);
 
     params_.out->osd_buf_switch = buf_idx;
-    ret = pthread_mutex_unlock(&osd_mutex);
+    ret = pthread_mutex_unlock(&runtime::osd_plane_mutex());
     assert(!ret);
 
-    ret = pthread_mutex_lock(&video_mutex);
-    assert(!ret);
-
-    osd_update_ready = true;
-    ret = pthread_cond_signal(&video_cond);
-    assert(!ret);
-
-    ret = pthread_mutex_unlock(&video_mutex);
-    assert(!ret);
+    runtime::VideoSync::instance().post_osd_update();
 }
 
 void OsdService::run() {

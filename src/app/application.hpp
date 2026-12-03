@@ -1,0 +1,50 @@
+#ifndef APPLICATION_HPP
+#define APPLICATION_HPP
+
+#include <pthread.h>
+
+#include "../config/config.hpp"
+#include "../decoder/frame_thread.hpp"
+#include "../decoder/mpp_decoder.hpp"
+#include "../display/display_thread.hpp"
+#include "../display/drm_display.hpp"
+#include "../encoder/encoding_pipeline.hpp"
+#include "pid_file.hpp"
+
+// Owns every component of pixelpilot and runs them:
+//   setup()     display, signals, writeback capture, OSD, encoding, worker threads
+//   run()       receive and decode the video stream until shutdown is requested
+//   shutdown()  stop everything in the order the hardware and the threads require
+class Application {
+public:
+    Application(Config config, bool print_modelist);
+    Application(const Application &) = delete;
+    Application &operator=(const Application &) = delete;
+
+    // Returns the process exit code.
+    int run();
+
+private:
+    // Returns 0 to continue, otherwise the exit code to return.
+    int setup();
+    void setup_logging();
+    void setup_encoding();
+    void start_osd();
+    void start_wfb_cli();
+    void shutdown();
+
+    Config config_;
+    const bool print_modelist_;
+
+    PidFile pid_file_{"/run/pixelpilot.pid"};
+    DrmDisplay display_;
+    MppDecoder decoder_;
+    EncodingPipeline encoding_;
+    FrameThread frame_thread_;
+    DisplayThread display_thread_;
+
+    pthread_t wfb_thread_{};
+    bool wfb_thread_started_ = false;
+};
+
+#endif  // APPLICATION_HPP
