@@ -20,8 +20,4 @@ struct enc_frame_info {
     int      wb_index = -1;
 };
 
-// Release a writeback buffer pool slot back to the display thread once the encoder has finished
-// with it. Implemented in display/writeback_capture.cpp; called from the encoder thread. Invalid index is ignored.
-void pp_wb_release(int index);
-
 #endif

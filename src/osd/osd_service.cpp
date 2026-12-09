@@ -4,14 +4,17 @@ extern "C" {
 #include "../drm.h"
 }
 
-#include <cassert>
 #include <chrono>
+#include <mutex>
+#include <pthread.h>
+#include <system_error>
 #include <utility>
 
 #include <cairo.h>
 #include <spdlog/spdlog.h>
 
-#include "../app/runtime_state.hpp"
+#include "../app/app_state.hpp"
+#include "../app/video_sync.hpp"
 
 // -----------------------------------------------------------------------------
 // OsdService
@@ -35,9 +38,10 @@ bool OsdService::start(OsdServiceParams params) {
         return false;
     }
 
-    const int ret = pthread_create(&instance_->thread_, nullptr, &OsdService::threadEntry, instance_.get());
-    if (ret != 0) {
-        spdlog::error("Failed to start OSD thread: {}", ret);
+    try {
+        instance_->thread_ = std::thread(&OsdService::run, instance_.get());
+    } catch (const std::system_error &e) {
+        spdlog::error("Failed to start OSD thread: {}", e.what());
         instance_.reset();
         return false;
     }
@@ -81,9 +85,8 @@ void OsdService::stop() {
     instance->stop_.store(true);
     instance->fact_cv_.notify_one();
 
-    const int ret = pthread_join(instance->thread_, nullptr);
-    if (ret != 0) {
-        spdlog::error("Failed to join OSD thread: {}", ret);
+    if (instance->thread_.joinable()) {
+        instance->thread_.join();
     }
 }
 
@@ -99,12 +102,6 @@ void OsdService::publishFacts(std::vector<Fact> facts) {
     if (!instance_ || !instance_->params_.enabled)
         return;
     instance_->enqueueFacts(std::move(facts));
-}
-
-void *OsdService::threadEntry(void *arg) {
-    auto *service = static_cast<OsdService *>(arg);
-    service->run();
-    return nullptr;
 }
 
 void OsdService::enqueueFact(Fact fact) {
@@ -149,7 +146,7 @@ void OsdService::paintBuffer(modeset_buf *buf) {
     cairo_paint(cr);
     cairo_restore(cr);
 
-    if (!runtime::video_present.load()) {
+    if (!params_.state->video_present.load()) {
         osd_.drawScreensaver(cr);
     }
 
@@ -167,14 +164,12 @@ void OsdService::refresh() {
 
     paintBuffer(buf);
 
-    int ret = pthread_mutex_lock(&runtime::osd_plane_mutex());
-    assert(!ret);
+    {
+        std::lock_guard<std::mutex> lock(params_.state->osd_plane_mutex);
+        params_.out->osd_buf_switch = buf_idx;
+    }
 
-    params_.out->osd_buf_switch = buf_idx;
-    ret = pthread_mutex_unlock(&runtime::osd_plane_mutex());
-    assert(!ret);
-
-    runtime::VideoSync::instance().post_osd_update();
+    params_.video_sync->post_osd_update();
 }
 
 void OsdService::run() {

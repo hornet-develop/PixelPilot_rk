@@ -6,21 +6,27 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <pthread.h>
 #include <queue>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include <fact.hpp>
 #include <osd.hpp>
 
+struct AppState;
+class VideoSync;
 struct modeset_buf;
 struct modeset_output;
 
 struct OsdServiceParams {
     modeset_output *out = nullptr;
     int fd = -1;
+
+    // Must outlive the service (OsdService::stop()).
+    AppState *state = nullptr;
+    VideoSync *video_sync = nullptr;
 
     std::string config_path;
     std::string screensaver_image;
@@ -49,8 +55,6 @@ class OsdService {
   private:
     explicit OsdService(OsdServiceParams params);
 
-    static void *threadEntry(void *arg);
-
     bool init();
     void run();
     void refresh();
@@ -67,7 +71,7 @@ class OsdService {
     OsdServiceParams params_;
     Osd osd_;
 
-    pthread_t thread_{};
+    std::thread thread_;
 
     std::queue<Fact> fact_queue_;
     std::mutex fact_mutex_;

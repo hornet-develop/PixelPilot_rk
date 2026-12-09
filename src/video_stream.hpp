@@ -7,9 +7,11 @@
 
 #include "common.h"
 
+struct AppState;
 class EncodingPipeline;
 class FrameThread;
 class MppDecoder;
+class VideoSync;
 
 // Receives the RTP video stream and feeds it to the decoder. Runs on the main thread until shutdown.
 // Handles codec changes (rebuilds the decoder) and stream loss (clears the video OSD facts).
@@ -17,7 +19,8 @@ class VideoStream {
 public:
     static constexpr uint64_t kNoVideoTimeoutMs = 15000;
 
-    VideoStream(MppDecoder &decoder, FrameThread &frame_thread, EncodingPipeline &encoding);
+    VideoStream(AppState &state, VideoSync &sync, MppDecoder &decoder, FrameThread &frame_thread,
+                EncodingPipeline &encoding);
 
     // Listen on a UDP address/port, or on a Unix socket if `socket_path` is not empty.
     void run(const std::string &bind_address, int port, const std::string &socket_path,
@@ -29,6 +32,8 @@ private:
     // Drop the per-stream OSD facts when the stream is lost.
     static void clear_video_runtime_facts();
 
+    AppState &state_;
+    VideoSync &sync_;
     MppDecoder &decoder_;
     FrameThread &frame_thread_;
     EncodingPipeline &encoding_;

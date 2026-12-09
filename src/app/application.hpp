@@ -1,20 +1,27 @@
 #ifndef APPLICATION_HPP
 #define APPLICATION_HPP
 
-#include <pthread.h>
+#include <thread>
 
 #include "../config/config.hpp"
 #include "../decoder/frame_thread.hpp"
 #include "../decoder/mpp_decoder.hpp"
 #include "../display/display_thread.hpp"
 #include "../display/drm_display.hpp"
+#include "../display/writeback_capture.hpp"
 #include "../encoder/encoding_pipeline.hpp"
-#include "pid_file.hpp"
+#include "../wfbcli.hpp"
+#include "app_state.hpp"
+#include "video_sync.hpp"
 
 // Owns every component of pixelpilot and runs them:
 //   setup()     display, signals, writeback capture, OSD, encoding, worker threads
 //   run()       receive and decode the video stream until shutdown is requested
 //   shutdown()  stop everything in the order the hardware and the threads require
+//
+// The components share state only through the objects owned here (AppState, VideoSync,
+// WritebackCapture, ...), passed to them by reference. Members are declared so that everything a
+// component refers to is constructed before it.
 class Application {
 public:
     Application(Config config, bool print_modelist);
@@ -36,15 +43,18 @@ private:
     Config config_;
     const bool print_modelist_;
 
-    PidFile pid_file_{"/run/pixelpilot.pid"};
+    AppState state_;
+    VideoSync video_sync_{state_};
+
     DrmDisplay display_;
-    MppDecoder decoder_;
+    WritebackCapture writeback_;
+    MppDecoder decoder_{state_.stop_requested};
     EncodingPipeline encoding_;
     FrameThread frame_thread_;
     DisplayThread display_thread_;
 
-    pthread_t wfb_thread_{};
-    bool wfb_thread_started_ = false;
+    wfb_thread_params wfb_params_{};
+    std::thread wfb_thread_;
 };
 
 #endif  // APPLICATION_HPP

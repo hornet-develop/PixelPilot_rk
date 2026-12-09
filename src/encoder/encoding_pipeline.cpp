@@ -1,9 +1,8 @@
 #include "encoding_pipeline.hpp"
 
-#include <cassert>
-#include <cerrno>
-#include <ctime>
+#include <chrono>
 #include <string>
+#include <system_error>
 
 #include "spdlog/spdlog.h"
 
@@ -20,15 +19,16 @@ EncodingPipeline::EncodingPipeline() = default;
 EncodingPipeline::~EncodingPipeline() = default;
 
 void EncodingPipeline::start(const Config &config, const modeset_output *output,
-                             bool dvr_requested, bool restream_requested, bool writeback)
+                             bool dvr_requested, bool restream_requested, WritebackCapture *writeback)
 {
-    if (writeback) {
+    if (writeback != nullptr) {
         // Writeback: encode the composited display output at the WB buffers' geometry.
         encoder_ = std::make_unique<VideoEncoder>(
             output->mode.vrefresh, config.dvr.bitrate,
             output->mode.hdisplay, output->mode.vdisplay,
-            WritebackCapture::instance().buffer(0).stride,   // Y stride (NV12)
-            (output->mode.vdisplay + 15) & ~15u);            // matches modeset_create_wb_fb
+            writeback->buffer(0).stride,                     // Y stride (NV12)
+            (output->mode.vdisplay + 15) & ~15u,             // matches modeset_create_wb_fb
+            [writeback](int index) { writeback->release(index); });
     } else {
         // Decode tap: encode the decoded frame at its native size.
         encoder_ = std::make_unique<VideoEncoder>(
@@ -56,49 +56,46 @@ void EncodingPipeline::start(const Config &config, const modeset_output *output,
         }
     }
 
-    int ret = pthread_create(&encoder_thread_, NULL, &VideoEncoder::__THREAD__, encoder_.get());
-    if (ret) {
-        spdlog::error("Failed to start the encoder thread ({}), encoding disabled", ret);
+    try {
+        encoder_thread_ = std::thread(&VideoEncoder::__THREAD__, encoder_.get());
+    } catch (const std::system_error &e) {
+        spdlog::error("Failed to start the encoder thread ({}), encoding disabled", e.what());
         dvr_.reset();
         restreamer_.reset();
         encoder_.reset();
-    } else {
-        encoder_thread_started_ = true;
     }
 
     if (dvr_) {
-        ret = pthread_create(&dvr_thread_, NULL, &Dvr::__THREAD__, dvr_.get());
-        if (ret) {
-            dvr_->disable("failed to start the DVR thread (" + std::to_string(ret) + ")");
-        } else {
-            dvr_thread_started_ = true;
+        std::promise<void> exited;
+        dvr_exited_ = exited.get_future();
+        try {
+            dvr_thread_ = std::thread([dvr = dvr_.get(), exited = std::move(exited)]() mutable {
+                Dvr::__THREAD__(dvr);
+                exited.set_value();
+            });
+        } catch (const std::system_error &e) {
+            dvr_->disable(std::string("failed to start the DVR thread (") + e.what() + ")");
         }
     }
 }
 
 void EncodingPipeline::stop()
 {
-    int ret;
-    if (encoder_thread_started_) {
+    if (encoder_thread_.joinable()) {
         if (dvr_) {
             dvr_->shutdown();
         }
         encoder_->shutdown();
-        ret = pthread_join(encoder_thread_, NULL);
-        assert(!ret);
+        encoder_thread_.join();
     }
 
-    if (dvr_thread_started_) {
-        struct timespec deadline;
-        clock_gettime(CLOCK_REALTIME, &deadline);
-        deadline.tv_sec += kDvrExitTimeoutS;
-        ret = pthread_timedjoin_np(dvr_thread_, NULL, &deadline);
-        if (ret == ETIMEDOUT) {
+    if (dvr_thread_.joinable()) {
+        if (dvr_exited_.wait_for(std::chrono::seconds(kDvrExitTimeoutS)) == std::future_status::timeout) {
             spdlog::error("[ DVR ] worker stuck in storage I/O - restoring the display first, exit "
                           "waits for it at the end");
             dvr_join_pending_ = true;
         } else {
-            assert(!ret);
+            dvr_thread_.join();
         }
     }
 }
@@ -106,8 +103,7 @@ void EncodingPipeline::stop()
 void EncodingPipeline::join_stuck_dvr()
 {
     if (dvr_join_pending_) {
-        int ret = pthread_join(dvr_thread_, NULL);
-        assert(!ret);
+        dvr_thread_.join();
         dvr_join_pending_ = false;
     }
 }

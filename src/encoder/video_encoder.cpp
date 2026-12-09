@@ -38,14 +38,20 @@ static const int64_t KEYFRAME_INTERVAL_MS = 500;
 // Release the writeback resources a frame carries (capture fence + pool slot). No-op for decode-tap
 // frames, whose fence_fd/wb_index are -1. Must be called for every writeback frame that does NOT
 // reach encode_wb(), or the display thread's pool starves.
-static inline void release_wb_frame(enc_frame_info &fi) {
+void VideoEncoder::release_wb_frame(enc_frame_info &fi) {
     if (fi.fence_fd >= 0) {
         close(fi.fence_fd);
         fi.fence_fd = -1;
     }
     if (fi.wb_index >= 0) {
-        pp_wb_release(fi.wb_index);
+        release_wb_slot(fi.wb_index);
         fi.wb_index = -1;
+    }
+}
+
+void VideoEncoder::release_wb_slot(int index) {
+    if (release_wb_slot_) {
+        release_wb_slot_(index);
     }
 }
 
@@ -77,14 +83,16 @@ VideoEncoder::VideoEncoder(int fps, int bitrate_bps, uint32_t video_width, uint3
 
 VideoEncoder::VideoEncoder(int fps, int bitrate_bps,
                            uint32_t wb_width, uint32_t wb_height,
-                           uint32_t wb_hor_stride, uint32_t wb_ver_stride)
+                           uint32_t wb_hor_stride, uint32_t wb_ver_stride,
+                           std::function<void(int)> release_wb_slot)
     : mode(RecordingMode::VideoWithOsdWriteback),
       bitrate(bitrate_bps),
       enc_fps(fps > 0 ? fps : 60),
       wb_enc_width(wb_width),
       wb_enc_height(wb_height),
       wb_enc_hor_stride(wb_hor_stride),
-      wb_enc_ver_stride(wb_ver_stride) {}
+      wb_enc_ver_stride(wb_ver_stride),
+      release_wb_slot_(std::move(release_wb_slot)) {}
 
 VideoEncoder::~VideoEncoder() {}
 
@@ -266,7 +274,7 @@ void VideoEncoder::teardown() {
     }
     // The last submitted buffer has now been drained/flushed, so release its slot.
     if (wb_pending_index >= 0) {
-        pp_wb_release(wb_pending_index);
+        release_wb_slot(wb_pending_index);
         wb_pending_index = -1;
     }
     encoder.cleanup();
@@ -379,7 +387,7 @@ void VideoEncoder::encode_wb(enc_frame_info info) {
         info.fence_fd = -1;
         if (pr <= 0) {
             spdlog::warn("[ Encoder ] writeback fence wait failed/timed out ({}), dropping frame", pr);
-            pp_wb_release(info.wb_index);
+            release_wb_slot(info.wb_index);
             frame_error_streak++;
             return;
         }
@@ -390,14 +398,14 @@ void VideoEncoder::encode_wb(enc_frame_info info) {
     //    buffer, so release that pool slot back to the display thread.
     drain_to_consumers();
     if (wb_pending_index >= 0) {
-        pp_wb_release(wb_pending_index);
+        release_wb_slot(wb_pending_index);
         wb_pending_index = -1;
     }
 
     // 3) Import & submit the freshly-composited buffer; hold its slot until the next drain.
     MppBuffer buf = import_frame(info);
     if (!buf) {
-        pp_wb_release(info.wb_index);
+        release_wb_slot(info.wb_index);
         frame_error_streak++;
         return;
     }
@@ -412,7 +420,7 @@ void VideoEncoder::encode_wb(enc_frame_info info) {
         wb_pending_index = info.wb_index;
         frame_error_streak = 0;
     } else {
-        pp_wb_release(info.wb_index);
+        release_wb_slot(info.wb_index);
         frame_error_streak++;
     }
 }

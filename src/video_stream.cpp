@@ -5,7 +5,8 @@
 
 #include "spdlog/spdlog.h"
 
-#include "app/runtime_state.hpp"
+#include "app/app_state.hpp"
+#include "app/video_sync.hpp"
 #include "decoder/frame_thread.hpp"
 #include "decoder/mpp_decoder.hpp"
 #include "dvr/dvr.h"
@@ -16,8 +17,9 @@
 #include "time_util.h"
 #include "wfbcli.hpp"
 
-VideoStream::VideoStream(MppDecoder &decoder, FrameThread &frame_thread, EncodingPipeline &encoding)
-    : decoder_(decoder), frame_thread_(frame_thread), encoding_(encoding)
+VideoStream::VideoStream(AppState &state, VideoSync &sync, MppDecoder &decoder,
+                         FrameThread &frame_thread, EncodingPipeline &encoding)
+    : state_(state), sync_(sync), decoder_(decoder), frame_thread_(frame_thread), encoding_(encoding)
 {
 }
 
@@ -26,15 +28,15 @@ void VideoStream::run(const std::string &bind_address, int port, const std::stri
 {
     std::unique_ptr<RtpReceiver> rtp_receiver;
     if (!socket_path.empty()) {
-        rtp_receiver = std::make_unique<RtpReceiver>(socket_path.c_str());
+        rtp_receiver = std::make_unique<RtpReceiver>(socket_path.c_str(), state_.stop_requested);
     } else {
-        rtp_receiver = std::make_unique<RtpReceiver>(bind_address, port);
+        rtp_receiver = std::make_unique<RtpReceiver>(bind_address, port, state_.stop_requested);
     }
 
     rtp_receiver->init();
     VideoCodec codec = rtp_receiver->get_video_codec();
 
-    if (runtime::signal_flag) {
+    if (state_.stop_requested.load()) {
         spdlog::info("Shutdown requested before video stream started; skipping decode setup");
         return;
     }
@@ -56,9 +58,9 @@ void VideoStream::run(const std::string &bind_address, int port, const std::stri
         uint64_t now = get_time_ms();
         last_demux_output_ms_.store(now);
 
-        if (!runtime::video_present.load()) {
+        if (!state_.video_present.load()) {
             spdlog::info("Video stream detected");
-            runtime::video_present.store(true);
+            state_.video_present.store(true);
         }
 
         bytes_received += size;
@@ -72,7 +74,7 @@ void VideoStream::run(const std::string &bind_address, int port, const std::stri
         encoding_.dvr()->start_recording();
     }
 
-    while (!runtime::signal_flag) {
+    while (!state_.stop_requested.load()) {
         if (decoder_.codec_changed()) {
             rtp_receiver->stop_receiving();
 
@@ -81,8 +83,8 @@ void VideoStream::run(const std::string &bind_address, int port, const std::stri
             restart_decoder(rtp_receiver->get_video_codec());
 
             last_demux_output_ms_.store(0);
-            runtime::video_present.store(false);
-            runtime::update_osd_video_size = true;
+            state_.video_present.store(false);
+            state_.osd_video_size_changed.store(true);
 
             rtp_receiver->start_receiving(cb);
         } else {
@@ -92,10 +94,10 @@ void VideoStream::run(const std::string &bind_address, int port, const std::stri
             bool has_video = (last != 0) && ((now - last) <= kNoVideoTimeoutMs);
 
             if (!has_video) {
-                if (runtime::video_present.load()) {
+                if (state_.video_present.load()) {
                     spdlog::info("Video stream lost (no packets for {} sec)", kNoVideoTimeoutMs / 1000);
-                    runtime::video_present.store(false);
-                    runtime::update_osd_video_size = true;
+                    state_.video_present.store(false);
+                    state_.osd_video_size_changed.store(true);
 
                     clear_video_runtime_facts();
                     clear_osd_wfbcli();
@@ -115,7 +117,7 @@ void VideoStream::restart_decoder(VideoCodec new_codec)
     spdlog::info("Current codec: {} new codec: {}", codec_type_name(decoder_.codec()), codec_type_name(new_codec));
     frame_thread_.join();
 
-    runtime::VideoSync::instance().wake();
+    sync_.wake();
 
     if (encoding_.encoder() != NULL) {
         encoding_.encoder()->restart();

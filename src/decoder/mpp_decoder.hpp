@@ -17,7 +17,8 @@ public:
     // SZ_1M https://github.com/rockchip-linux/mpp/blob/ed377c99a733e2cdbcc457a6aa3f0fcd438a9dff/osal/inc/mpp_common.h#L179
     static constexpr std::size_t kReadBufSize = 1024 * 1024;
 
-    MppDecoder() = default;
+    // `stop_requested` aborts a packet feed that is waiting on a full decoder.
+    explicit MppDecoder(const std::atomic<bool> &stop_requested) : stop_requested_(stop_requested) {}
     MppDecoder(const MppDecoder &) = delete;
     MppDecoder &operator=(const MppDecoder &) = delete;
 
@@ -54,6 +55,8 @@ public:
 private:
     static void set_control_verbose(MppApi *mpi, MppCtx ctx, MpiCmd control, RK_U32 enable);
     static void set_decoding_parameters(MppApi *mpi, MppCtx ctx);
+
+    const std::atomic<bool> &stop_requested_;
 
     MppCtx         ctx_ = nullptr;
     MppApi        *mpi_ = nullptr;

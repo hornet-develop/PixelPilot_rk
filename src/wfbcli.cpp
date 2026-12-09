@@ -30,7 +30,6 @@ extern "C" {
 #define SERVER_IP "127.0.0.1"
 #define BUFFER_SIZE 10 * 1024
 
-int wfb_thread_signal = 0;
 bool cli_connected = false;
 
 std::unordered_set<uint64_t> seen_rx_ant_ids;
@@ -474,9 +473,9 @@ int process_packet(const msgpack::object& packet) {
     return 0;
 }
 
-void handle_server_connection(int sock) {
+void handle_server_connection(int sock, const std::atomic<bool> &stop_requested) {
 	std::vector<char> buffer(BUFFER_SIZE);
-	while (!wfb_thread_signal) {
+	while (!stop_requested.load()) {
 		// Read the length prefix (4 bytes)
 		uint32_t msg_length;
 		ssize_t bytes_read = recv(sock, &msg_length, sizeof(msg_length), 0);
@@ -513,8 +512,8 @@ void handle_server_connection(int sock) {
 	}
 }
 
-int reconnect_to_server(int port) {
-	while (!wfb_thread_signal) {
+int reconnect_to_server(int port, const std::atomic<bool> &stop_requested) {
+	while (!stop_requested.load()) {
 
 		int sock = socket(AF_INET, SOCK_STREAM, 0);
 		if (sock < 0) {
@@ -551,13 +550,13 @@ void *__WFB_CLI_THREAD__(void *param) {
 	wfb_thread_params *p = (wfb_thread_params *)param;
 	pthread_setname_np(pthread_self(), "__WFB_CLI");
 
-	while (!wfb_thread_signal) {
+	while (!p->stop_requested->load()) {
         void *batch = osd_batch_init(2);
         osd_add_bool_fact(batch, "wfbcli.cli.connected", NULL, 0, false);
         osd_add_bool_fact(batch, "wfbcli.drone.connected", NULL, 0, false);
         osd_publish_batch(&batch);
-		int sock = reconnect_to_server(p->port);
-		handle_server_connection(sock);
+		int sock = reconnect_to_server(p->port, *p->stop_requested);
+		handle_server_connection(sock, *p->stop_requested);
 		// If we return from handle_server_connection, the server is disconnected
 	}
 

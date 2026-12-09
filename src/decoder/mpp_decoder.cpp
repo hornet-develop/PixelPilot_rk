@@ -7,7 +7,6 @@
 
 #include "spdlog/spdlog.h"
 
-#include "../app/runtime_state.hpp"
 #include "../osd/osd_publish.h"
 #include "../time_util.h"
 
@@ -78,7 +77,7 @@ bool MppDecoder::feed_packet(void *data, int len)
     // or success
     uint64_t data_feed_begin = get_time_ms();
     int ret = 0;
-    while (!runtime::signal_flag && MPP_OK != (ret = mpi_->decode_put_packet(ctx_, packet_))) {
+    while (!stop_requested_.load() && MPP_OK != (ret = mpi_->decode_put_packet(ctx_, packet_))) {
         uint64_t elapsed = get_time_ms() - data_feed_begin;
         osd_publish_uint_fact("video.decoder_feed_time_ms", NULL, 0, elapsed);
         if (elapsed > 100) {

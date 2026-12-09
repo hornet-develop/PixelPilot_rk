@@ -1,14 +1,16 @@
 #ifndef ENCODING_PIPELINE_HPP
 #define ENCODING_PIPELINE_HPP
 
+#include <future>
 #include <memory>
-#include <pthread.h>
+#include <thread>
 
 #include "../config/config.hpp"
 
 class Dvr;
 class VideoEncoder;
 class VideoRestreamer;
+class WritebackCapture;
 struct modeset_output;
 
 // The hardware encoder and its consumers (DVR recording, restreaming), with their threads.
@@ -23,10 +25,11 @@ public:
     EncodingPipeline(const EncodingPipeline &) = delete;
     EncodingPipeline &operator=(const EncodingPipeline &) = delete;
 
-    // Build the encoder with the requested consumers and start their threads. `writeback` selects
-    // capture of the composited display output instead of the decoded frames.
+    // Build the encoder with the requested consumers and start their threads. A non-null
+    // `writeback` selects capture of the composited display output instead of the decoded frames;
+    // it must outlive the encoder.
     void start(const Config &config, const modeset_output *output,
-               bool dvr_requested, bool restream_requested, bool writeback);
+               bool dvr_requested, bool restream_requested, WritebackCapture *writeback);
 
     // Finalize the recording, stop and join the encoder thread, then wait up to kDvrExitTimeoutS
     // for the DVR thread. A DVR thread stuck in storage I/O is left for join_stuck_dvr().
@@ -47,10 +50,10 @@ private:
     std::unique_ptr<Dvr>             dvr_;
     std::unique_ptr<VideoRestreamer> restreamer_;
 
-    pthread_t encoder_thread_{};
-    pthread_t dvr_thread_{};
-    bool encoder_thread_started_ = false;
-    bool dvr_thread_started_ = false;
+    std::thread encoder_thread_;
+    std::thread dvr_thread_;
+    // Ready once the DVR thread function has returned; lets stop() wait for it with a timeout.
+    std::future<void> dvr_exited_;
     bool dvr_join_pending_ = false;
 };
 

@@ -1,7 +1,10 @@
 #include "application.hpp"
 
 #include <cassert>
-#include <cstdlib>
+#include <csignal>
+#include <cstdio>
+#include <fstream>
+#include <unistd.h>
 #include <utility>
 
 #include "spdlog/spdlog.h"
@@ -10,19 +13,69 @@ extern "C" {
 #include "../drm.h"
 }
 
-#include "../display/writeback_capture.hpp"
 #include "../osd/osd_service.hpp"
 #include "../video_stream.hpp"
-#include "../wfbcli.hpp"
 #include "pixelpilot_config.h"
-#include "runtime_state.hpp"
-#include "signals.hpp"
+
+namespace {
+
+constexpr const char *kPidFilePath = "/run/pixelpilot.pid";
+
+void write_pid_file()
+{
+    std::ofstream file(kPidFilePath);
+    file << getpid();
+}
+
+void remove_pid_file()
+{
+    std::remove(kPidFilePath);
+}
+
+// Signal handlers take no context argument, so they reach the state through this pointer. It is
+// set once, before the handlers are installed.
+AppState *g_state = nullptr;
+
+// Async-signal-safe: only lock-free atomic stores, no logging, no locks.
+void stop_handler(int signum)
+{
+    g_state->stop_signal.store(signum);
+    g_state->stop_requested.store(true);
+}
+
+void dvr_toggle_handler(int)
+{
+    g_state->dvr_toggle_requested.store(true);
+}
+
+void vsync_toggle_handler(int)
+{
+    g_state->vsync_disabled.store(!g_state->vsync_disabled.load());
+    g_state->vsync_toggled.store(true);
+}
+
+// SIGINT / SIGTERM / SIGPIPE request shutdown, SIGUSR1 toggles DVR (only when configured),
+// SIGUSR2 toggles vsync. `state` must stay alive until exit.
+void setup_signal_handlers(AppState &state, bool dvr_configured)
+{
+    g_state = &state;
+
+    signal(SIGINT, stop_handler);
+    signal(SIGTERM, stop_handler);
+    signal(SIGPIPE, stop_handler);
+    if (dvr_configured) {
+        signal(SIGUSR1, dvr_toggle_handler);
+    }
+    signal(SIGUSR2, vsync_toggle_handler);
+}
+
+}  // namespace
 
 Application::Application(Config config, bool print_modelist)
     : config_(std::move(config)),
       print_modelist_(print_modelist),
-      frame_thread_(decoder_, display_, encoding_),
-      display_thread_(display_, encoding_, config_.osd.enabled)
+      frame_thread_(state_, video_sync_, decoder_, display_, writeback_, encoding_),
+      display_thread_(state_, video_sync_, display_, writeback_, encoding_, config_.osd.enabled)
 {
 }
 
@@ -33,7 +86,7 @@ int Application::run()
         return exit_code;
     }
 
-    VideoStream stream(decoder_, frame_thread_, encoding_);
+    VideoStream stream(state_, video_sync_, decoder_, frame_thread_, encoding_);
     stream.run(config_.system.listen_address, config_.system.listen_port,
                config_.system.socket_path, config_.dvr.start);
 
@@ -48,9 +101,9 @@ int Application::setup()
         return -1;
     }
 
-    pid_file_.write();
+    write_pid_file();
 
-    signals::set_vsync_disabled(!config_.system.vsync);
+    state_.vsync_disabled.store(!config_.system.vsync);
     display_.set_stretch_video(config_.system.stretch_video);
 
     setup_logging();
@@ -60,22 +113,20 @@ int Application::setup()
                                  config_.system.screen_height, config_.system.screen_refresh_rate,
                                  config_.system.target_frame_rate);
     if (print_modelist_) {
-        pid_file_.remove();
+        remove_pid_file();
         return (drm_ret < 0) ? drm_ret : 0;
     }
     if (drm_ret <= 0) {
         spdlog::error("Failed to initialize DRM (code {})", drm_ret);
-        pid_file_.remove();
+        remove_pid_file();
         return drm_ret;
     }
     decoder_.set_drm_fd(display_.fd());
 
     // ---- Signals ----
-    signals::setup_handlers(!config_.dvr.file_template.empty());
+    setup_signal_handlers(state_, !config_.dvr.file_template.empty());
 
     // ---- Threads ----
-    runtime::VideoSync::instance().init();
-
     setup_encoding();
 
     frame_thread_.start();
@@ -103,8 +154,7 @@ void Application::setup_encoding()
 
     bool writeback = false;
     if ((dvr_requested || restream_requested) && config_.dvr.osd) {
-        writeback = WritebackCapture::instance().setup(display_.fd(), display_.output(),
-                                                       display_.stretch_video());
+        writeback = writeback_.setup(display_.fd(), display_.output(), display_.stretch_video());
         if (!writeback) {
             spdlog::error("--dvr-osd requires DRM writeback capture, which is unavailable - "
                           "encoding disabled (drop --dvr-osd for clean video)");
@@ -118,7 +168,8 @@ void Application::setup_encoding()
 
     // The encoder runs whenever some consumer wants frames. Build it if any is configured.
     if (dvr_requested || restream_requested) {
-        encoding_.start(config_, display_.output(), dvr_requested, restream_requested, writeback);
+        encoding_.start(config_, display_.output(), dvr_requested, restream_requested,
+                        writeback ? &writeback_ : nullptr);
     }
 }
 
@@ -127,6 +178,8 @@ void Application::start_osd()
     OsdServiceParams params;
     params.out = display_.output();
     params.fd = display_.fd();
+    params.state = &state_;
+    params.video_sync = &video_sync_;
     params.config_path = config_.osd.config_path;
     params.screensaver_enabled = config_.system.screensaver_enabled;
     params.screensaver_image = config_.system.screensaver_image;
@@ -141,47 +194,42 @@ void Application::start_osd()
 void Application::start_wfb_cli()
 {
     if (config_.osd.enabled && config_.system.wfb_port) {
-        wfb_thread_params *wfb_args = (wfb_thread_params *)malloc(sizeof *wfb_args);
-        wfb_args->port = config_.system.wfb_port;
-        int ret = pthread_create(&wfb_thread_, NULL, __WFB_CLI_THREAD__, wfb_args);
-        assert(!ret);
-        if (!ret) {
-            wfb_thread_started_ = true;
-        }
+        wfb_params_.port = config_.system.wfb_port;
+        wfb_params_.stop_requested = &state_.stop_requested;
+        wfb_thread_ = std::thread(__WFB_CLI_THREAD__, &wfb_params_);
     }
 }
 
 void Application::shutdown()
 {
-    int ret;
+    // Logged here rather than in the signal handler, where logging is not allowed.
+    if (int signum = state_.stop_signal.load()) {
+        spdlog::info("Received signal {}", signum);
+    }
 
     // ---- Threads ----
-    if (config_.osd.enabled && wfb_thread_started_) {
-        ret = pthread_join(wfb_thread_, NULL);
-        assert(!ret);
+    if (wfb_thread_.joinable()) {
+        wfb_thread_.join();
     }
 
     frame_thread_.join();
 
-    runtime::VideoSync::instance().wake();
+    video_sync_.wake();
     display_thread_.join();
 
     encoding_.stop();
 
     // All OSD fact producers are stopped by this point.
-    // Stop OSD before destroying the video synchronization primitives used by its thread.
     OsdService::stop();
-
-    runtime::VideoSync::instance().destroy();
 
     // ---- Decoder ----
     decoder_.cleanup();
 
     // ---- Display ----
-    WritebackCapture::instance().cleanup();
+    writeback_.cleanup();
     display_.cleanup();
 
-    pid_file_.remove();
+    remove_pid_file();
 
     // A DVR worker stuck in storage I/O is waited for only now, after the display is restored.
     encoding_.join_stuck_dvr();

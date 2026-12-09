@@ -16,19 +16,22 @@
 // Owns the one H.265 hardware encoder and the thread that drives it, and fans the encoded access
 // units out to any number of consumers (DVR file, RTP output, ...). Frames are captured only while at
 // least one consumer is active, so with no consumer the encoder stays torn down and the capture paths
-// in main.cpp skip their work entirely.
+// (frame thread, display thread) skip their work entirely.
 //
 // Only this class ever touches a captured frame - consumers receive plain byte buffers. That is what
-// keeps writeback pool slots single-owner: pp_wb_release() is called from here and nowhere else.
+// keeps writeback pool slots single-owner: release_wb_slot() is called from here and nowhere else.
 class VideoEncoder {
 public:
     // Decode-tap capture: the decoded frame is submitted at its native size, zero-copy.
     VideoEncoder(int fps, int bitrate_bps, uint32_t video_width, uint32_t video_height);
     // Writeback capture: the composited display output (video + OSD) the VOP wrote into the
     // writeback buffers. Geometry is fixed to those buffers and never follows the video size.
+    // `release_wb_slot` hands a writeback buffer back to the pool once the encoder is done with it;
+    // it is called from the encoder thread.
     VideoEncoder(int fps, int bitrate_bps,
                  uint32_t wb_width, uint32_t wb_height,
-                 uint32_t wb_hor_stride, uint32_t wb_ver_stride);
+                 uint32_t wb_hor_stride, uint32_t wb_ver_stride,
+                 std::function<void(int)> release_wb_slot);
     ~VideoEncoder();
 
     // Register a consumer. Call before starting the thread; the consumer must outlive the encoder.
@@ -40,7 +43,7 @@ public:
     void frame(enc_frame_info info);
     void writeback_frame(enc_frame_info info);
 
-    // True when at least one consumer is active - the gate the capture paths in main.cpp test before
+    // True when at least one consumer is active - the gate the capture paths test before
     // doing any per-frame work. Cheap: a plain atomic load.
     bool wants_frames() const;
     // Consumers call this after changing their active() state so the gate is recomputed.
@@ -94,6 +97,11 @@ private:
     void drain_to_consumers();
     void emit(const uint8_t *data, int len);
 
+    // Release the writeback resources a frame carries (capture fence + pool slot). No-op for
+    // decode-tap frames.
+    void release_wb_frame(enc_frame_info &fi);
+    void release_wb_slot(int index);
+
     std::queue<Task> queue_;
     std::mutex mtx;
     std::condition_variable cv;
@@ -118,6 +126,7 @@ private:
     uint32_t wb_enc_hor_stride = 0;   // bytes (Y stride for NV12)
     uint32_t wb_enc_ver_stride = 0;   // aligned rows (matches the WB buffer's CbCr plane offset)
     int      wb_pending_index = -1;   // the one writeback slot MPP still holds
+    std::function<void(int)> release_wb_slot_;  // hands a writeback slot back to the pool
 
     int cur_width = 0;                // geometry the MPP context is actually configured at
     int cur_height = 0;

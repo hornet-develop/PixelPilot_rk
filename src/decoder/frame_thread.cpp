@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cstdlib>
+#include <pthread.h>
 #include <unistd.h>
 
 #include "spdlog/spdlog.h"
@@ -10,7 +11,8 @@ extern "C" {
 #include "../drm.h"
 }
 
-#include "../app/runtime_state.hpp"
+#include "../app/app_state.hpp"
+#include "../app/video_sync.hpp"
 #include "../display/drm_display.hpp"
 #include "../display/writeback_capture.hpp"
 #include "../dvr/dvr.h"
@@ -20,27 +22,27 @@ extern "C" {
 #include "../scheduling_helper.hpp"
 #include "mpp_decoder.hpp"
 
-FrameThread::FrameThread(MppDecoder &decoder, DrmDisplay &display, EncodingPipeline &encoding)
-    : decoder_(decoder), display_(display), encoding_(encoding)
+FrameThread::FrameThread(AppState &state, VideoSync &sync, MppDecoder &decoder, DrmDisplay &display,
+                         WritebackCapture &writeback, EncodingPipeline &encoding)
+    : state_(state),
+      sync_(sync),
+      decoder_(decoder),
+      display_(display),
+      writeback_(writeback),
+      encoding_(encoding)
 {
 }
 
 void FrameThread::start()
 {
-    int ret = pthread_create(&thread_, NULL, &FrameThread::entry, this);
-    assert(!ret);
+    thread_ = std::thread(&FrameThread::run, this);
 }
 
 void FrameThread::join()
 {
-    int ret = pthread_join(thread_, NULL);
-    assert(!ret);
-}
-
-void *FrameThread::entry(void *self)
-{
-    static_cast<FrameThread *>(self)->run();
-    return nullptr;
+    if (thread_.joinable()) {
+        thread_.join();
+    }
 }
 
 // - allocate DRM buffers and DRM FB based on frame size
@@ -52,7 +54,7 @@ void FrameThread::run()
     MppFrame frame = NULL;
     pthread_setname_np(pthread_self(), "__FRAME");
 
-    while (!runtime::frm_eos && !runtime::signal_flag) {
+    while (!state_.should_stop()) {
         // Skip frame till codec will no be detected
         if (!decoder_.codec_detected()) {
             usleep(50000);
@@ -72,7 +74,7 @@ void FrameThread::run()
                 on_frame(frame);
             }
 
-            runtime::frm_eos = mpp_frame_get_eos(frame);
+            state_.end_of_stream.store(mpp_frame_get_eos(frame) != 0);
             mpp_frame_deinit(&frame);
             frame = NULL;
         } else {
@@ -114,12 +116,11 @@ void FrameThread::on_info_change(MppFrame frame)
                                       output->video_frm_width, output->video_frm_height);
 
     const uint32_t first_fb = decoder_.frame_buffers()[0].fb_id;
-    WritebackCapture &writeback = WritebackCapture::instance();
     int ret = display_.perform_video_modeset(first_fb);
-    if (ret < 0 && writeback.capture_enabled()) {
+    if (ret < 0 && writeback_.capture_enabled()) {
         spdlog::error("[ Encoder ] modeset failed with writeback attached - detaching, DVR and restreaming disabled");
         modeset_detach_writeback(display_.fd(), output);
-        writeback.disable_capture();
+        writeback_.disable_capture();
         if (encoding_.dvr() != NULL) {
             encoding_.dvr()->disable("writeback capture unavailable (display preserved)");
         }
@@ -161,7 +162,7 @@ void FrameThread::on_frame(MppFrame frame)
     assert(i != FrameBuffers::kCount);
 
     // send DRM FB to display thread
-    runtime::VideoSync::instance().post_frame(buffers[i].fb_id, feed_data_ts);
+    sync_.post_frame(buffers[i].fb_id, feed_data_ts);
 
     // Decode-tap DVR (VideoOnly) is fed here. Writeback mode taps the composited
     // output on the display thread instead, so skip it here.

@@ -20,8 +20,6 @@
 #include <pthread.h>
 #include <iostream>
 
-#include "app/runtime_state.hpp"
-
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <errno.h>
@@ -62,19 +60,21 @@ static int main_rtp_cb(void* param, const void* packet, int bytes, uint32_t time
     return 0;
 }
 
-RtpReceiver::RtpReceiver(const std::string& address, int port)
+RtpReceiver::RtpReceiver(const std::string& address, int port, const std::atomic<bool>& stop_requested)
+    : m_stop_requested(stop_requested)
 {
     m_running = std::make_shared<std::atomic<bool>>(false);
     m_socket_handler = std::make_shared<SocketHandler>(address, port);
-    m_codec_detector = std::make_unique<RtpCodecDecoder>(m_running);
+    m_codec_detector = std::make_unique<RtpCodecDecoder>(m_running, m_stop_requested);
 }
 
 
-RtpReceiver::RtpReceiver(const char *unix_socket)
+RtpReceiver::RtpReceiver(const char *unix_socket, const std::atomic<bool>& stop_requested)
+    : m_stop_requested(stop_requested)
 {
     m_running = std::make_shared<std::atomic<bool>>(false);
     m_socket_handler = std::make_shared<SocketHandler>(unix_socket);
-    m_codec_detector = std::make_unique<RtpCodecDecoder>(m_running);
+    m_codec_detector = std::make_unique<RtpCodecDecoder>(m_running, m_stop_requested);
 }
 
 void RtpReceiver::start_receiving(NEW_FRAME_CALLBACK cb)
@@ -113,7 +113,7 @@ void RtpReceiver::init()
         m_running->store(true);
         m_video_codec = m_codec_detector->detect_codec(m_socket_handler->get_socket_fd());
         if (m_video_codec == VideoCodec::UNKNOWN) {
-            if (runtime::signal_flag) {
+            if (m_stop_requested.load()) {
                 spdlog::info("[ RTP ] Codec detection aborted (shutdown requested)");
                 m_running->store(false);
                 return;

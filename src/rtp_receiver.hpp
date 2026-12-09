@@ -32,8 +32,9 @@ public:
     /**
      * The constructor is delayed, remember to use start_receiving()
      */
-    explicit RtpReceiver(const std::string& address, int port);
-    explicit RtpReceiver(const char *unix_socket);
+    // `stop_requested` aborts codec detection when shutdown is requested.
+    explicit RtpReceiver(const std::string& address, int port, const std::atomic<bool>& stop_requested);
+    explicit RtpReceiver(const char *unix_socket, const std::atomic<bool>& stop_requested);
     ~RtpReceiver() = default;
 
     typedef std::function<void(void *data, int size, bool)> NEW_FRAME_CALLBACK;
@@ -48,6 +49,7 @@ private:
     VideoCodec m_video_codec = VideoCodec::UNKNOWN;
     int m_codec_mismatch_count = 0;
     int m_socket;
+    const std::atomic<bool>& m_stop_requested;
 
     std::shared_ptr<std::atomic<bool>> m_running;
     std::unique_ptr<std::thread> m_rtp_receiver_thread;

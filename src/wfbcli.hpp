@@ -1,10 +1,12 @@
 #ifndef WFBCLIPP_H
 #define WFBCLIPP_H
 
-extern int wfb_thread_signal;
+#include <atomic>
 
 typedef struct {
 	int port;
+	// The thread exits once this is set. Must outlive the thread.
+	const std::atomic<bool> *stop_requested;
 } wfb_thread_params;
 
 void *__WFB_CLI_THREAD__(void *param);

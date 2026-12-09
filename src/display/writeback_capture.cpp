@@ -2,20 +2,6 @@
 
 #include "spdlog/spdlog.h"
 
-#include "../encoder/encoder_common.h"
-
-// Called by the encoder thread once it has finished encoding writeback buffer `index`.
-void pp_wb_release(int index)
-{
-    WritebackCapture::instance().release(index);
-}
-
-WritebackCapture &WritebackCapture::instance()
-{
-    static WritebackCapture capture;
-    return capture;
-}
-
 bool WritebackCapture::setup(int drm_fd, modeset_output *output, bool stretch_video)
 {
     drm_fd_ = drm_fd;

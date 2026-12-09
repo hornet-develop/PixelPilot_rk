@@ -13,14 +13,14 @@ extern "C" {
 //
 // The VOP writes the composited display output (video + OSD planes) into these NV12 buffers, which
 // cycle between the display thread (producer) and the encoder thread (consumer, which hands a slot
-// back through pp_wb_release()).
+// back through the release callback EncodingPipeline gives it).
 class WritebackCapture {
 public:
     static constexpr int kBufferCount = 6;
     // Throttle for the per-frame "could not arm writeback" warning (once every N failures).
     static constexpr int kArmFailWarnInterval = 300;
 
-    static WritebackCapture &instance();
+    WritebackCapture() = default;
 
     // Find the writeback connector, allocate the buffers and attach the connector to the CRTC.
     // On success capture is enabled.
@@ -29,7 +29,7 @@ public:
 
     // Display thread: claim a free buffer, or -1 if all are in flight.
     int try_acquire();
-    // Encoder thread (via pp_wb_release) or display thread: return a buffer to the pool.
+    // Encoder thread (via its release callback) or display thread: return a buffer to the pool.
     void release(int index);
 
     const modeset_buf &buffer(int index) const { return bufs_[index]; }
@@ -42,8 +42,6 @@ public:
     WritebackCapture &operator=(const WritebackCapture &) = delete;
 
 private:
-    WritebackCapture() = default;
-
     void free_buffers(int count);
 
     int drm_fd_ = -1;
