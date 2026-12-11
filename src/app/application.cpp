@@ -74,8 +74,8 @@ void setup_signal_handlers(AppState &state, bool dvr_configured)
 Application::Application(Config config, bool print_modelist)
     : config_(std::move(config)),
       print_modelist_(print_modelist),
-      frame_thread_(state_, video_sync_, decoder_, display_, writeback_, encoding_),
-      display_thread_(state_, video_sync_, display_, writeback_, encoding_, config_.osd.enabled)
+      display_(state_, writeback_, encoding_, config_.osd.enabled),
+      frame_thread_(state_, display_, decoder_, writeback_, encoding_)
 {
 }
 
@@ -86,7 +86,7 @@ int Application::run()
         return exit_code;
     }
 
-    VideoStream stream(state_, video_sync_, decoder_, frame_thread_, encoding_);
+    VideoStream stream(state_, display_, decoder_, frame_thread_, encoding_);
     stream.run(config_.system.listen_address, config_.system.listen_port,
                config_.system.socket_path, config_.dvr.start);
 
@@ -130,7 +130,7 @@ int Application::setup()
     setup_encoding();
 
     frame_thread_.start();
-    display_thread_.start();
+    display_.start();
 
     start_wfb_cli();
     return 0;
@@ -179,7 +179,7 @@ void Application::start_osd()
     params.out = display_.output();
     params.fd = display_.fd();
     params.state = &state_;
-    params.video_sync = &video_sync_;
+    params.display = &display_;
     params.config_path = config_.osd.config_path;
     params.screensaver_enabled = config_.system.screensaver_enabled;
     params.screensaver_image = config_.system.screensaver_image;
@@ -214,8 +214,8 @@ void Application::shutdown()
 
     frame_thread_.join();
 
-    video_sync_.wake();
-    display_thread_.join();
+    display_.wake();
+    display_.join();
 
     encoding_.stop();
 

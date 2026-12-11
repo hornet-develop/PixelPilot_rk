@@ -6,7 +6,7 @@
 #include "spdlog/spdlog.h"
 
 #include "app/app_state.hpp"
-#include "app/video_sync.hpp"
+#include "display/display.hpp"
 #include "decoder/frame_thread.hpp"
 #include "decoder/mpp_decoder.hpp"
 #include "dvr/dvr.h"
@@ -17,9 +17,9 @@
 #include "time_util.h"
 #include "wfbcli.hpp"
 
-VideoStream::VideoStream(AppState &state, VideoSync &sync, MppDecoder &decoder,
+VideoStream::VideoStream(AppState &state, Display &display, MppDecoder &decoder,
                          FrameThread &frame_thread, EncodingPipeline &encoding)
-    : state_(state), sync_(sync), decoder_(decoder), frame_thread_(frame_thread), encoding_(encoding)
+    : state_(state), display_(display), decoder_(decoder), frame_thread_(frame_thread), encoding_(encoding)
 {
 }
 
@@ -117,7 +117,7 @@ void VideoStream::restart_decoder(VideoCodec new_codec)
     spdlog::info("Current codec: {} new codec: {}", codec_type_name(decoder_.codec()), codec_type_name(new_codec));
     frame_thread_.join();
 
-    sync_.wake();
+    display_.wake();
 
     if (encoding_.encoder() != NULL) {
         encoding_.encoder()->restart();

@@ -7,17 +7,16 @@
 #include <rockchip/rk_mpi.h>
 
 struct AppState;
-class DrmDisplay;
 class EncodingPipeline;
 class MppDecoder;
-class VideoSync;
+class Display;
 class WritebackCapture;
 
 // Pulls decoded frames from the decoder and hands them to the display thread (and, in decode-tap
 // mode, to the encoder). On a resolution change it rebuilds the output buffers and the video mode.
 class FrameThread {
 public:
-    FrameThread(AppState &state, VideoSync &sync, MppDecoder &decoder, DrmDisplay &display,
+    FrameThread(AppState &state, Display &display, MppDecoder &decoder,
                 WritebackCapture &writeback, EncodingPipeline &encoding);
     FrameThread(const FrameThread &) = delete;
     FrameThread &operator=(const FrameThread &) = delete;
@@ -34,9 +33,8 @@ private:
     void on_frame(MppFrame frame);
 
     AppState &state_;
-    VideoSync &sync_;
     MppDecoder &decoder_;
-    DrmDisplay &display_;
+    Display &display_;
     WritebackCapture &writeback_;
     EncodingPipeline &encoding_;
 

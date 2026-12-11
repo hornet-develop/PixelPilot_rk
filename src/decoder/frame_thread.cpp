@@ -12,8 +12,7 @@ extern "C" {
 }
 
 #include "../app/app_state.hpp"
-#include "../app/video_sync.hpp"
-#include "../display/drm_display.hpp"
+#include "../display/display.hpp"
 #include "../display/writeback_capture.hpp"
 #include "../dvr/dvr.h"
 #include "../encoder/encoding_pipeline.hpp"
@@ -22,10 +21,9 @@ extern "C" {
 #include "../scheduling_helper.hpp"
 #include "mpp_decoder.hpp"
 
-FrameThread::FrameThread(AppState &state, VideoSync &sync, MppDecoder &decoder, DrmDisplay &display,
+FrameThread::FrameThread(AppState &state, Display &display, MppDecoder &decoder,
                          WritebackCapture &writeback, EncodingPipeline &encoding)
     : state_(state),
-      sync_(sync),
       decoder_(decoder),
       display_(display),
       writeback_(writeback),
@@ -162,7 +160,7 @@ void FrameThread::on_frame(MppFrame frame)
     assert(i != FrameBuffers::kCount);
 
     // send DRM FB to display thread
-    sync_.post_frame(buffers[i].fb_id, feed_data_ts);
+    display_.post_frame(buffers[i].fb_id, feed_data_ts);
 
     // Decode-tap DVR (VideoOnly) is fed here. Writeback mode taps the composited
     // output on the display thread instead, so skip it here.

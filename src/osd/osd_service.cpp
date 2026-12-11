@@ -14,7 +14,7 @@ extern "C" {
 #include <spdlog/spdlog.h>
 
 #include "../app/app_state.hpp"
-#include "../app/video_sync.hpp"
+#include "../display/display.hpp"
 
 // -----------------------------------------------------------------------------
 // OsdService
@@ -169,7 +169,7 @@ void OsdService::refresh() {
         params_.out->osd_buf_switch = buf_idx;
     }
 
-    params_.video_sync->post_osd_update();
+    params_.display->post_osd_update();
 }
 
 void OsdService::run() {

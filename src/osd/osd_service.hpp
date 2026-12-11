@@ -16,7 +16,7 @@
 #include <osd.hpp>
 
 struct AppState;
-class VideoSync;
+class Display;
 struct modeset_buf;
 struct modeset_output;
 
@@ -26,7 +26,7 @@ struct OsdServiceParams {
 
     // Must outlive the service (OsdService::stop()).
     AppState *state = nullptr;
-    VideoSync *video_sync = nullptr;
+    Display *display = nullptr;
 
     std::string config_path;
     std::string screensaver_image;

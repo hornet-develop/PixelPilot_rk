@@ -26,12 +26,10 @@ set(SOURCE_FILES
         src/dvr/dvr.cpp
         src/main.cpp
         src/app/application.cpp
-        src/app/video_sync.cpp
         src/decoder/frame_buffers.cpp
         src/decoder/frame_thread.cpp
         src/decoder/mpp_decoder.cpp
-        src/display/display_thread.cpp
-        src/display/drm_display.cpp
+        src/display/display.cpp
         src/display/writeback_capture.cpp
         src/encoder/encoding_pipeline.cpp
         src/video_stream.cpp
