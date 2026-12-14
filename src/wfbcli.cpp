@@ -4,12 +4,15 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <pthread.h>
 #include <string>
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <unistd.h> // for close
 #include <inttypes.h>
+#include <cerrno>
+#include <cstring>
 #include <chrono>
 #include <thread>
 #include <unordered_map>
@@ -27,8 +30,11 @@ extern "C" {
 #include "osd/osd_publish.h"
 }
 
-#define SERVER_IP "127.0.0.1"
 #define BUFFER_SIZE 10 * 1024
+
+static constexpr int WFB_API_KEEPALIVE_IDLE_S = 2;
+static constexpr int WFB_API_KEEPALIVE_INTERVAL_S = 1;
+static constexpr int WFB_API_KEEPALIVE_COUNT = 3;
 
 int wfb_thread_signal = 0;
 bool cli_connected = false;
@@ -513,7 +519,17 @@ void handle_server_connection(int sock) {
 	}
 }
 
-int reconnect_to_server(int port) {
+static void enable_keepalive(int sock) {
+	const int enable = 1;
+	if (setsockopt(sock, SOL_SOCKET, SO_KEEPALIVE, &enable, sizeof(enable)) < 0 ||
+	    setsockopt(sock, IPPROTO_TCP, TCP_KEEPIDLE, &WFB_API_KEEPALIVE_IDLE_S, sizeof(WFB_API_KEEPALIVE_IDLE_S)) < 0 ||
+	    setsockopt(sock, IPPROTO_TCP, TCP_KEEPINTVL, &WFB_API_KEEPALIVE_INTERVAL_S, sizeof(WFB_API_KEEPALIVE_INTERVAL_S)) < 0 ||
+	    setsockopt(sock, IPPROTO_TCP, TCP_KEEPCNT, &WFB_API_KEEPALIVE_COUNT, sizeof(WFB_API_KEEPALIVE_COUNT)) < 0) {
+		SPDLOG_WARN("Failed to enable TCP keepalive for WFB API connection: {}", strerror(errno));
+	}
+}
+
+int reconnect_to_server(const char *host, int port) {
 	while (!wfb_thread_signal) {
 
 		int sock = socket(AF_INET, SOCK_STREAM, 0);
@@ -524,8 +540,9 @@ int reconnect_to_server(int port) {
 			server_address.sin_family = AF_INET;
 			server_address.sin_port = htons(port);
 
-			if (inet_pton(AF_INET, SERVER_IP, &server_address.sin_addr) > 0) {
+			if (inet_pton(AF_INET, host, &server_address.sin_addr) > 0) {
 				if (connect(sock, (struct sockaddr *)&server_address, sizeof(server_address)) == 0) {
+					enable_keepalive(sock);
 					SPDLOG_DEBUG("Successfully connected to WFB API server.");
                     osd_publish_bool_fact("wfbcli.cli.connected", NULL, 0, true);
                     cli_connected = true;
@@ -556,7 +573,7 @@ void *__WFB_CLI_THREAD__(void *param) {
         osd_add_bool_fact(batch, "wfbcli.cli.connected", NULL, 0, false);
         osd_add_bool_fact(batch, "wfbcli.drone.connected", NULL, 0, false);
         osd_publish_batch(&batch);
-		int sock = reconnect_to_server(p->port);
+		int sock = reconnect_to_server(p->host, p->port);
 		handle_server_connection(sock);
 		// If we return from handle_server_connection, the server is disconnected
 	}

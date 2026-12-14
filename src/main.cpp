@@ -1076,6 +1076,7 @@ int main(int argc, char **argv)
 	bool wfb_thread_started = false;
     if (config.osd.enabled && config.system.wfb_port) {
         wfb_thread_params *wfb_args = (wfb_thread_params *)malloc(sizeof *wfb_args);
+        snprintf(wfb_args->host, sizeof(wfb_args->host), "%s", config.system.wfb_host.c_str());
         wfb_args->port = config.system.wfb_port;
         ret = pthread_create(&tid_wfbcli, NULL, __WFB_CLI_THREAD__, wfb_args);
         assert(!ret);

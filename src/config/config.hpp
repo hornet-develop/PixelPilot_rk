@@ -23,6 +23,7 @@ struct SystemConfig {
     bool stretch_video = false;
     bool vsync = true;
 
+    std::string wfb_host = "127.0.0.1";
     uint16_t wfb_port = 8003;
     spdlog::level::level_enum log_level = spdlog::level::info;
 

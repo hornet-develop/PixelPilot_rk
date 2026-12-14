@@ -80,6 +80,8 @@ constexpr char help_text[] =
     "\n"
     "    --screen-mode-list        - Print the list of supported screen modes and exit\n"
     "\n"
+    "    --wfb-api-host <ip>       - Address of wfb-server for cli statistics. (Default: 127.0.0.1)\n"
+    "\n"
     "    --wfb-api-port            - Port of wfb-server for cli statistics. (Default: 8003)\n"
     "                                Use \"0\" to disable this stats\n"
     "\n"
@@ -110,6 +112,7 @@ enum OptionId {
     OPT_STRETCH_VIDEO,
     OPT_DISABLE_VSYNC,
     OPT_SCREEN_MODE_LIST,
+    OPT_WFB_API_HOST,
     OPT_WFB_API_PORT,
     OPT_SCREENSAVER_IMG,
     OPT_CONFIG,
@@ -139,6 +142,7 @@ const struct option long_options[] = {
     {"stretch-video", no_argument, nullptr, OPT_STRETCH_VIDEO},
     {"disable-vsync", no_argument, nullptr, OPT_DISABLE_VSYNC},
     {"screen-mode-list", no_argument, nullptr, OPT_SCREEN_MODE_LIST},
+    {"wfb-api-host", required_argument, nullptr, OPT_WFB_API_HOST},
     {"wfb-api-port", required_argument, nullptr, OPT_WFB_API_PORT},
     {"screensaver-image", required_argument, nullptr, OPT_SCREENSAVER_IMG},
     {"config", required_argument, nullptr, OPT_CONFIG},
@@ -326,6 +330,15 @@ CommandLineResult parseCommandLine(int argc, char **argv, Config &config) {
             case OPT_SCREEN_MODE_LIST: // --screen-mode-list
                 result = CommandLineResult::PrintModeList;
                 break;
+
+            case OPT_WFB_API_HOST: { // --wfb-api-host <ip>
+                struct in_addr address{};
+                if (inet_pton(AF_INET, optarg, &address) != 1) {
+                    return invalidArgument("--wfb-api-host", optarg, "IPv4 address");
+                }
+                config.system.wfb_host = optarg;
+                break;
+            }
 
             case OPT_WFB_API_PORT: // --wfb-api-port
                 if (!parseInteger(optarg, 0, std::numeric_limits<uint16_t>::max(), config.system.wfb_port)) {

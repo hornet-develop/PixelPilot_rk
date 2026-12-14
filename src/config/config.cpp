@@ -83,6 +83,14 @@ int configHandler(void *user, const char *section, const char *name, const char 
             }
             return 1;
         }
+        if (key == "wfb_host") {
+            struct in_addr address{};
+            if (inet_pton(AF_INET, value, &address) != 1) {
+                return invalidConfigValue("system.wfb_host", val, "IPv4 address");
+            }
+            config.system.wfb_host = value;
+            return 1;
+        }
         if (key == "wfb_port") {
             if (!parseInteger(value, 0, std::numeric_limits<uint16_t>::max(), config.system.wfb_port)) {
                 return invalidConfigValue("system.wfb_port", val, "0..65535");
