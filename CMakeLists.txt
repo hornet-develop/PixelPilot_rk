@@ -27,12 +27,10 @@ set(SOURCE_FILES
         src/main.cpp
         src/app/application.cpp
         src/decoder/frame_buffers.cpp
-        src/decoder/frame_thread.cpp
-        src/decoder/mpp_decoder.cpp
+        src/decoder/video_receiver.cpp
         src/display/display.cpp
         src/display/writeback_capture.cpp
         src/encoder/encoding_pipeline.cpp
-        src/video_stream.cpp
         src/wfbcli.cpp
         src/socket_handler.cpp
         src/config/command_line.cpp

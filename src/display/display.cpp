@@ -16,6 +16,7 @@ extern "C" {
 }
 
 #include "../app/app_state.hpp"
+#include "../config/config.hpp"
 #include "../dvr/dvr.h"
 #include "../encoder/encoding_pipeline.hpp"
 #include "../encoder/video_encoder.h"
@@ -32,9 +33,10 @@ Display::Display(AppState &state, WritebackCapture &writeback, EncodingPipeline 
 {
 }
 
-int Display::setup(bool print_modelist, uint16_t mode_width, uint16_t mode_height,
-                      uint32_t mode_vrefresh, uint32_t target_frame_rate)
+int Display::setup(const SystemConfig &system, bool print_modelist)
 {
+    stretch_video_ = system.stretch_video;
+
     int ret = modeset_open(&fd_, "/dev/dri/card0");
     if (ret < 0) {
         spdlog::warn("modeset_open() =  {}", ret);
@@ -46,7 +48,8 @@ int Display::setup(bool print_modelist, uint16_t mode_width, uint16_t mode_heigh
         return kModeListPrinted;
     }
 
-    output_ = modeset_prepare(fd_, mode_width, mode_height, mode_vrefresh, target_frame_rate);
+    output_ = modeset_prepare(fd_, system.screen_width, system.screen_height,
+                              system.screen_refresh_rate, system.target_frame_rate);
     if (!output_) {
         fprintf(stderr,
                 "cannot initialize display. Is display connected? Is --screen-mode correct?\n");

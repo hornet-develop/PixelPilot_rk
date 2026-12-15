@@ -8,6 +8,7 @@
 #include <thread>
 
 struct AppState;
+struct SystemConfig;
 class EncodingPipeline;
 class WritebackCapture;
 struct modeset_output;
@@ -27,8 +28,7 @@ public:
     Display(const Display &) = delete;
     Display &operator=(const Display &) = delete;
 
-    int setup(bool print_modelist, uint16_t mode_width, uint16_t mode_height,
-              uint32_t mode_vrefresh, uint32_t target_frame_rate);
+    int setup(const SystemConfig &system, bool print_modelist);
 
     // Restore the saved CRTC and release all DRM objects. The writeback pool must be torn down first.
     void cleanup();
@@ -40,7 +40,6 @@ public:
     modeset_output *output() const { return output_; }
 
     bool stretch_video() const { return stretch_video_; }
-    void set_stretch_video(bool stretch) { stretch_video_ = stretch; }
 
     void start();
     void join();

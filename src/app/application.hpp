@@ -4,8 +4,7 @@
 #include <thread>
 
 #include "../config/config.hpp"
-#include "../decoder/frame_thread.hpp"
-#include "../decoder/mpp_decoder.hpp"
+#include "../decoder/video_receiver.hpp"
 #include "../display/display.hpp"
 #include "../display/writeback_capture.hpp"
 #include "../encoder/encoding_pipeline.hpp"
@@ -44,10 +43,9 @@ private:
     AppState state_;
 
     WritebackCapture writeback_;
-    MppDecoder decoder_{state_.stop_requested};
     EncodingPipeline encoding_;
     Display display_;
-    FrameThread frame_thread_;
+    VideoReceiver receiver_;
 
     wfb_thread_params wfb_params_{};
     std::thread wfb_thread_;

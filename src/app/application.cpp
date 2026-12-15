@@ -14,7 +14,6 @@ extern "C" {
 }
 
 #include "../osd/osd_service.hpp"
-#include "../video_stream.hpp"
 #include "pixelpilot_config.h"
 
 namespace {
@@ -75,7 +74,7 @@ Application::Application(Config config, bool print_modelist)
     : config_(std::move(config)),
       print_modelist_(print_modelist),
       display_(state_, writeback_, encoding_, config_.osd.enabled),
-      frame_thread_(state_, display_, decoder_, writeback_, encoding_)
+      receiver_(state_, display_, writeback_, encoding_)
 {
 }
 
@@ -86,9 +85,7 @@ int Application::run()
         return exit_code;
     }
 
-    VideoStream stream(state_, display_, decoder_, frame_thread_, encoding_);
-    stream.run(config_.system.listen_address, config_.system.listen_port,
-               config_.system.socket_path, config_.dvr.start);
+    receiver_.run(config_.system, config_.dvr);
 
     shutdown();
     return 0;
@@ -104,14 +101,11 @@ int Application::setup()
     write_pid_file();
 
     state_.vsync_disabled.store(!config_.system.vsync);
-    display_.set_stretch_video(config_.system.stretch_video);
 
     setup_logging();
 
     // ---- Display ----
-    int drm_ret = display_.setup(print_modelist_, config_.system.screen_width,
-                                 config_.system.screen_height, config_.system.screen_refresh_rate,
-                                 config_.system.target_frame_rate);
+    int drm_ret = display_.setup(config_.system, print_modelist_);
     if (print_modelist_) {
         remove_pid_file();
         return (drm_ret < 0) ? drm_ret : 0;
@@ -121,7 +115,6 @@ int Application::setup()
         remove_pid_file();
         return drm_ret;
     }
-    decoder_.set_drm_fd(display_.fd());
 
     // ---- Signals ----
     setup_signal_handlers(state_, !config_.dvr.file_template.empty());
@@ -129,7 +122,6 @@ int Application::setup()
     // ---- Threads ----
     setup_encoding();
 
-    frame_thread_.start();
     display_.start();
 
     start_wfb_cli();
@@ -212,7 +204,7 @@ void Application::shutdown()
         wfb_thread_.join();
     }
 
-    frame_thread_.join();
+    receiver_.stop();
 
     display_.wake();
     display_.join();
@@ -223,7 +215,7 @@ void Application::shutdown()
     OsdService::stop();
 
     // ---- Decoder ----
-    decoder_.cleanup();
+    receiver_.cleanup();
 
     // ---- Display ----
     writeback_.cleanup();
