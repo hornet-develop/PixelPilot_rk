@@ -18,9 +18,7 @@ extern "C" {
 #include "../config/config.hpp"
 #include "../display/display.hpp"
 #include "../display/writeback_capture.hpp"
-#include "../dvr/dvr.h"
 #include "../encoder/encoding_pipeline.hpp"
-#include "../encoder/video_encoder.h"
 #include "../osd/osd_publish.h"
 #include "../rtp_receiver.hpp"
 #include "../scheduling_helper.hpp"
@@ -92,8 +90,8 @@ void VideoReceiver::run(const SystemConfig &system, const DvrConfig &dvr)
     };
     rtp_receiver->start_receiving(cb);
 
-    if (dvr.start && encoding_.dvr() != NULL) {
-        encoding_.dvr()->start_recording();
+    if (dvr.start) {
+        encoding_.start_recording();
     }
 
     while (!state_.stop_requested.load()) {
@@ -141,9 +139,7 @@ void VideoReceiver::restart(VideoCodec new_codec)
 
     display_.wake();
 
-    if (encoding_.encoder() != NULL) {
-        encoding_.encoder()->restart();
-    }
+    encoding_.codec_changed();
 
     cleanup();
     setup(new_codec);
@@ -413,19 +409,15 @@ void VideoReceiver::on_info_change(MppFrame frame)
         spdlog::error("[ Encoder ] modeset failed with writeback attached - detaching, DVR and restreaming disabled");
         modeset_detach_writeback(display_.fd(), output);
         writeback_.disable_capture();
-        if (encoding_.dvr() != NULL) {
-            encoding_.dvr()->disable("writeback capture unavailable (display preserved)");
-        }
+        encoding_.disable_recording("writeback capture unavailable (display preserved)");
         ret = display_.perform_video_modeset(first_fb);
     }
     assert(ret >= 0);
 
     // encoder setup: a resolution change rebuilds the encoder (and rolls the DVR to a new file)
-    if (encoding_.encoder() != NULL) {
-        if (prev_frm_width != output->video_frm_width ||
-            prev_frm_height != output->video_frm_height) {
-            encoding_.encoder()->set_video_params(output->video_frm_width, output->video_frm_height);
-        }
+    if (prev_frm_width != output->video_frm_width ||
+        prev_frm_height != output->video_frm_height) {
+        encoding_.video_size_changed(output->video_frm_width, output->video_frm_height);
     }
 }
 
@@ -458,16 +450,13 @@ void VideoReceiver::on_frame(MppFrame frame)
 
     // Decode-tap DVR (VideoOnly) is fed here. Writeback mode taps the composited
     // output on the display thread instead, so skip it here.
-    VideoEncoder *encoder = encoding_.encoder();
-    if (encoder != NULL && encoder->wants_frames() && !encoder->captures_writeback()) {
-        enc_frame_info dfi{};
-        dfi.prime_fd   = buffers[i].prime_fd;
-        dfi.width      = output->video_frm_width;
-        dfi.height     = output->video_frm_height;
-        dfi.hor_stride = mpp_frame_get_hor_stride(frame);
-        dfi.ver_stride = mpp_frame_get_ver_stride(frame);
-        dfi.buf_size   = dfi.hor_stride * dfi.ver_stride * 2;
-        dfi.pts        = feed_data_ts;
-        encoder->frame(dfi);
-    }
+    enc_frame_info dfi{};
+    dfi.prime_fd   = buffers[i].prime_fd;
+    dfi.width      = output->video_frm_width;
+    dfi.height     = output->video_frm_height;
+    dfi.hor_stride = mpp_frame_get_hor_stride(frame);
+    dfi.ver_stride = mpp_frame_get_ver_stride(frame);
+    dfi.buf_size   = dfi.hor_stride * dfi.ver_stride * 2;
+    dfi.pts        = feed_data_ts;
+    encoding_.submit_decoded_frame(dfi);
 }

@@ -100,20 +100,69 @@ void EncodingPipeline::stop()
     }
 }
 
-void EncodingPipeline::join_stuck_dvr()
+void EncodingPipeline::finish()
 {
     if (dvr_join_pending_) {
         dvr_thread_.join();
         dvr_join_pending_ = false;
     }
-}
 
-void EncodingPipeline::destroy()
-{
     // ~TsWriter closes a file left open, which can still block on storage; doing it last means
     // that costs only this process's own exit - the display has already been restored and the
     // DRM state cleaned up.
     dvr_.reset();
     restreamer_.reset();
     encoder_.reset();
+}
+
+void EncodingPipeline::submit_decoded_frame(const enc_frame_info &info)
+{
+    if (encoder_ && encoder_->wants_frames() && !encoder_->captures_writeback()) {
+        encoder_->frame(info);
+    }
+}
+
+bool EncodingPipeline::wants_writeback_frame() const
+{
+    return encoder_ && encoder_->wants_frames();
+}
+
+void EncodingPipeline::submit_writeback_frame(const enc_frame_info &info)
+{
+    encoder_->writeback_frame(info);
+}
+
+void EncodingPipeline::video_size_changed(uint32_t width, uint32_t height)
+{
+    if (encoder_) {
+        encoder_->set_video_params(width, height);
+    }
+}
+
+void EncodingPipeline::codec_changed()
+{
+    if (encoder_) {
+        encoder_->restart();
+    }
+}
+
+void EncodingPipeline::start_recording()
+{
+    if (dvr_) {
+        dvr_->start_recording();
+    }
+}
+
+void EncodingPipeline::toggle_recording()
+{
+    if (dvr_) {
+        dvr_->toggle_recording();
+    }
+}
+
+void EncodingPipeline::disable_recording(const std::string &reason)
+{
+    if (dvr_) {
+        dvr_->disable(reason);
+    }
 }

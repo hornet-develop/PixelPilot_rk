@@ -17,9 +17,7 @@ extern "C" {
 
 #include "../app/app_state.hpp"
 #include "../config/config.hpp"
-#include "../dvr/dvr.h"
 #include "../encoder/encoding_pipeline.hpp"
-#include "../encoder/video_encoder.h"
 #include "../osd/osd_publish.h"
 #include "../time_util.h"
 #include "writeback_capture.hpp"
@@ -176,9 +174,7 @@ void Display::handle_signal_requests()
 {
     if (state_.dvr_toggle_requested.exchange(false)) {
         spdlog::info("Received signal {}", SIGUSR1);
-        if (encoding_.dvr()) {
-            encoding_.dvr()->toggle_recording();
-        }
+        encoding_.toggle_recording();
     }
     if (state_.vsync_toggled.exchange(false)) {
         spdlog::info("disable_vsync: {}", state_.vsync_disabled.load());
@@ -214,8 +210,7 @@ uint32_t Display::prepare_commit(const DisplayWork &work)
 // freeze the live display.
 void Display::arm_writeback(const DisplayWork &work, uint32_t &flags, WritebackJob &job)
 {
-    VideoEncoder *encoder = encoding_.encoder();
-    bool want_capture = writeback_.capture_enabled() && encoder != NULL && encoder->wants_frames()
+    bool want_capture = writeback_.capture_enabled() && encoding_.wants_writeback_frame()
                         && work.fb_id != 0;
     if (!want_capture) {
         return;
@@ -258,7 +253,7 @@ void Display::hand_off_writeback(const WritebackJob &job, int commit_ret, uint64
         dfi.pts        = decoding_pts;
         dfi.fence_fd   = job.out_fence;
         dfi.wb_index   = job.index;
-        encoding_.encoder()->writeback_frame(dfi);
+        encoding_.submit_writeback_frame(dfi);
     } else {
         if (job.out_fence >= 0) {
             close(job.out_fence);
@@ -268,9 +263,7 @@ void Display::hand_off_writeback(const WritebackJob &job, int commit_ret, uint64
             spdlog::error("[ Encoder ] writeback commits keep failing - capture disabled, "
                           "DVR and restreaming unavailable (display preserved)");
             writeback_.disable_capture();
-            if (encoding_.dvr() != NULL) {
-                encoding_.dvr()->disable("writeback commits keep failing (display preserved)");
-            }
+            encoding_.disable_recording("writeback commits keep failing (display preserved)");
         }
     }
 }

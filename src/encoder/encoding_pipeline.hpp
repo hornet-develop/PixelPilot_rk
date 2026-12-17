@@ -3,9 +3,11 @@
 
 #include <future>
 #include <memory>
+#include <string>
 #include <thread>
 
 #include "../config/config.hpp"
+#include "encoder_common.h"
 
 class Dvr;
 class VideoEncoder;
@@ -32,18 +34,33 @@ public:
                bool dvr_requested, bool restream_requested, WritebackCapture *writeback);
 
     // Finalize the recording, stop and join the encoder thread, then wait up to kDvrExitTimeoutS
-    // for the DVR thread. A DVR thread stuck in storage I/O is left for join_stuck_dvr().
+    // for the DVR thread. A DVR thread stuck in storage I/O is left for finish().
     void stop();
 
-    // Join a DVR thread that did not exit within stop()'s timeout. Called last, after the display
-    // has been restored, because it may block on a frozen storage card.
-    void join_stuck_dvr();
+    // Join a DVR thread that did not exit within stop()'s timeout, then destroy the DVR,
+    // restreamer and encoder. Called last, after the display has been restored, because it may
+    // block on a frozen storage card. All other threads using the pipeline must have been joined.
+    void finish();
 
-    // Destroy the DVR, restreamer and encoder. All threads using them must have been joined.
-    void destroy();
+    // ---- Frames ----
+    // Frame thread: a decoded frame, encoded only in decode-tap mode while a consumer wants frames.
+    void submit_decoded_frame(const enc_frame_info &info);
+    // Display thread: whether the composited output should be captured for the encoder.
+    bool wants_writeback_frame() const;
+    // Display thread: a captured writeback frame (only after wants_writeback_frame()).
+    void submit_writeback_frame(const enc_frame_info &info);
 
-    VideoEncoder *encoder() const { return encoder_.get(); }
-    Dvr *dvr() const { return dvr_.get(); }
+    // ---- Stream events ----
+    // The decoded video size changed: rebuild the encoder (the DVR rolls to a new file).
+    void video_size_changed(uint32_t width, uint32_t height);
+    // The stream codec changed: rebuild the encoder at the current geometry.
+    void codec_changed();
+
+    // ---- Recording ----
+    // Each is a no-op when no DVR is configured.
+    void start_recording();
+    void toggle_recording();
+    void disable_recording(const std::string &reason);
 
 private:
     std::unique_ptr<VideoEncoder>    encoder_;

@@ -224,8 +224,6 @@ void Application::shutdown()
     remove_pid_file();
 
     // A DVR worker stuck in storage I/O is waited for only now, after the display is restored.
-    encoding_.join_stuck_dvr();
-
     // Every thread that reads the DVR/encoder has been joined.
-    encoding_.destroy();
+    encoding_.finish();
 }
