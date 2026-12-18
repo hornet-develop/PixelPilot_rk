@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "encoder_common.h"
-#include "stream_consumer.h"
-#include "mpp_encoder.h"
+#include "encoding/encoder/encoder_common.h"
+#include "encoding/stream_consumer.h"
+#include "encoding/encoder/mpp_encoder.h"
 
 // Owns the one H.265 hardware encoder and the thread that drives it, and fans the encoded access
 // units out to any number of consumers (DVR file, RTP output, ...). Frames are captured only while at

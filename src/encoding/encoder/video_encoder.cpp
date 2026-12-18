@@ -8,7 +8,7 @@
 
 #include "spdlog/spdlog.h"
 
-#include "video_encoder.h"
+#include "encoding/encoder/video_encoder.h"
 
 // Max frames allowed to sit in the queue before new ones are dropped. Keeps the encoder current: in
 // VideoOnly we carry only the decoder's prime_fd, which the decoder recycles (its MAX_FRAMES pool)
@@ -524,5 +524,5 @@ void VideoEncoder::loop() {
     }
 end:
     teardown();
-    spdlog::info("Encoder thread done.");
+    spdlog::info("[ Encoder ] Encoder thread done.");
 }

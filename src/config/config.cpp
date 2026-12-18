@@ -1,5 +1,5 @@
-#include "config.hpp"
-#include "parser_helpers.hpp"
+#include "config/config.hpp"
+#include "config/parser_helpers.hpp"
 
 #include <ini.h>
 

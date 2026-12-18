@@ -1,7 +1,7 @@
 #ifndef PARSER_HELPERS_HPP
 #define PARSER_HELPERS_HPP
 
-#include "config.hpp"
+#include "config/config.hpp"
 
 #include <cerrno>
 #include <cstdint>

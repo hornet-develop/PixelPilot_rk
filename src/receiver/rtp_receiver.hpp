@@ -15,9 +15,9 @@
 #include <unistd.h>
 #include <cstring>
 
-#include "common.h"
-#include "socket_handler.hpp"
-#include "rtp_codec_detector.hpp"
+#include "common/common.h"
+#include "network/socket_handler.hpp"
+#include "receiver/rtp_codec_detector.hpp"
 
 
 #define MAX_PACKET_SIZE 4096

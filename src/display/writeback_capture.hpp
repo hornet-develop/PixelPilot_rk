@@ -6,7 +6,7 @@
 #include <cstdint>
 
 extern "C" {
-#include "../drm.h"
+#include "display/drm.h"
 }
 
 // DVR writeback (WYSIWYG) capture: the DRM writeback connector and its buffer pool.

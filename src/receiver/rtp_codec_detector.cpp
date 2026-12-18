@@ -3,7 +3,7 @@
  * Copyright (C) 2025 Dmytro S <dmytriysemenchuk@gmail.com>
 */
 
-#include "rtp_codec_detector.hpp"
+#include "receiver/rtp_codec_detector.hpp"
 
 #include <iostream>
 #include <arpa/inet.h>
@@ -13,7 +13,7 @@
 #include "spdlog/spdlog.h"
 
 #include "rtp-demuxer.h"
-#include "common.h"
+#include "common/common.h"
 
 
 static VideoCodec detect_rtp_codec(const uint8_t* payload, int payload_len)

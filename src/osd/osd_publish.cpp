@@ -1,5 +1,5 @@
-#include "osd_publish.h"
-#include "osd_service.hpp"
+#include "osd/osd_publish.h"
+#include "osd/osd_service.hpp"
 
 #include <string>
 #include <utility>

@@ -7,7 +7,7 @@
 
 #include "spdlog/spdlog.h"
 
-#include "video_restreamer.hpp"
+#include "encoding/restream/video_restreamer.hpp"
 #include "rtp-payload.h"
 #include "rtp-profile.h"
 

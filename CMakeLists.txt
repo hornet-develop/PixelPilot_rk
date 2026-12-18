@@ -6,33 +6,33 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(SOURCE_FILES 
-        src/drm.c
+        src/display/drm.c
         src/osd/osd_publish.cpp
         src/osd/osd_service.cpp
-        src/rtp_codec_detector.cpp
-        src/rtp_receiver.cpp
-        src/video_restreamer.hpp
-        src/video_restreamer.cpp
-        src/dvr/dvr_common.h
-        src/encoder/encoder_common.h
-        src/encoder/stream_consumer.h
-        src/encoder/mpp_encoder.h
-        src/encoder/mpp_encoder.cpp
-        src/encoder/video_encoder.h
-        src/encoder/video_encoder.cpp
-        src/dvr/ts_writer.h
-        src/dvr/ts_writer.cpp
-        src/dvr/storage_guard.cpp
-        src/dvr/dvr.cpp
+        src/receiver/rtp_codec_detector.cpp
+        src/receiver/rtp_receiver.cpp
+        src/encoding/restream/video_restreamer.hpp
+        src/encoding/restream/video_restreamer.cpp
+        src/encoding/dvr/dvr_common.h
+        src/encoding/encoder/encoder_common.h
+        src/encoding/stream_consumer.h
+        src/encoding/encoder/mpp_encoder.h
+        src/encoding/encoder/mpp_encoder.cpp
+        src/encoding/encoder/video_encoder.h
+        src/encoding/encoder/video_encoder.cpp
+        src/encoding/dvr/ts_writer.h
+        src/encoding/dvr/ts_writer.cpp
+        src/encoding/dvr/storage_guard.cpp
+        src/encoding/dvr/dvr.cpp
         src/main.cpp
         src/app/application.cpp
-        src/decoder/frame_buffers.cpp
-        src/decoder/video_receiver.cpp
+        src/receiver/frame_buffers.cpp
+        src/receiver/video_receiver.cpp
         src/display/display.cpp
         src/display/writeback_capture.cpp
-        src/encoder/encoding_pipeline.cpp
-        src/wfbcli.cpp
-        src/socket_handler.cpp
+        src/encoding/encoding_pipeline.cpp
+        src/osd/wfbcli.cpp
+        src/network/socket_handler.cpp
         src/config/command_line.cpp
         src/config/config.cpp
         )
@@ -77,6 +77,9 @@ endif()
 
 target_include_directories(${PROJECT_NAME}
         PUBLIC "${PROJECT_BINARY_DIR}"
+)
+target_include_directories(${PROJECT_NAME}
+        PRIVATE "${CMAKE_SOURCE_DIR}/src"
 )
 
 configure_file("${PROJECT_NAME}_config.h.in" "${PROJECT_NAME}_config.h")

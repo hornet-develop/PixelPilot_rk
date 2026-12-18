@@ -1,4 +1,4 @@
-#include "writeback_capture.hpp"
+#include "display/writeback_capture.hpp"
 
 #include "spdlog/spdlog.h"
 

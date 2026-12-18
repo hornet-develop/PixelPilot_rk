@@ -16,10 +16,10 @@
 
 #include "spdlog/spdlog.h"
 
-#include "dvr.h"
+#include "encoding/dvr/dvr.h"
 
 extern "C" {
-#include "../osd/osd_publish.h"
+#include "osd/osd_publish.h"
 }
 
 namespace fs = std::filesystem;
@@ -233,7 +233,7 @@ end:
         queue_bytes_ = 0;
         queue_overflow_ = false;
     }
-    spdlog::info("DVR thread done.");
+    spdlog::info("[ DVR ] DVR thread done.");
 }
 
 bool Dvr::finish_storage_work() {

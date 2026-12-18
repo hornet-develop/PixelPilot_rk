@@ -3,7 +3,7 @@
  * Copyright (C) 2025 Dmytro S <dmytriysemenchuk@gmail.com>
  */
 
-#include "rtp_receiver.hpp"
+#include "receiver/rtp_receiver.hpp"
 
 #include "spdlog/spdlog.h"
 #include <cstring>

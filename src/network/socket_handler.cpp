@@ -3,7 +3,7 @@
  * Copyright (C) 2025 Dmytro S <dmytriysemenchuk@gmail.com>
  */
 
-#include "socket_handler.hpp"
+#include "network/socket_handler.hpp"
 
 #include <arpa/inet.h>
 #include <sys/socket.h>

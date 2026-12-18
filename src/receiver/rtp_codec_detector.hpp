@@ -6,7 +6,7 @@
 #ifndef RTP_CODEC_DETECTOR_H
 #define RTP_CODEC_DETECTOR_H
 
-#include "common.h"
+#include "common/common.h"
 #include <atomic>
 #include <cstdint>
 #include <memory>

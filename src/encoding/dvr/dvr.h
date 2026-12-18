@@ -8,11 +8,11 @@
 #include <string>
 #include <vector>
 
-#include "dvr_common.h"
-#include "../encoder/stream_consumer.h"
-#include "../encoder/video_encoder.h"
-#include "ts_writer.h"
-#include "storage_guard.h"
+#include "encoding/dvr/dvr_common.h"
+#include "encoding/stream_consumer.h"
+#include "encoding/encoder/video_encoder.h"
+#include "encoding/dvr/ts_writer.h"
+#include "encoding/dvr/storage_guard.h"
 
 // One unit of work for the DVR thread. RPC_AU is the bulk traffic and carries its own bytes,
 // because the encoder's buffer is only valid for the duration of the on_access_unit() call; the

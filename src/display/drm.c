@@ -1,4 +1,4 @@
-#include "drm.h"
+#include "display/drm.h"
 
 #include <errno.h>
 #include <fcntl.h>

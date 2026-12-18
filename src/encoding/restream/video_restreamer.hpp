@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-#include "encoder/stream_consumer.h"
-#include "socket_handler.hpp"
+#include "encoding/stream_consumer.h"
+#include "network/socket_handler.hpp"
 
 // Restreams encoded video access units as RTP/H.265 (RFC 7798) to a UDP host:port or an abstract
 // Unix datagram socket. Active from the moment the destination is opened, so the encoder runs

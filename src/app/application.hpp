@@ -3,13 +3,13 @@
 
 #include <thread>
 
-#include "../config/config.hpp"
-#include "../decoder/video_receiver.hpp"
-#include "../display/display.hpp"
-#include "../display/writeback_capture.hpp"
-#include "../encoder/encoding_pipeline.hpp"
-#include "../wfbcli.hpp"
-#include "app_state.hpp"
+#include "config/config.hpp"
+#include "receiver/video_receiver.hpp"
+#include "display/display.hpp"
+#include "display/writeback_capture.hpp"
+#include "encoding/encoding_pipeline.hpp"
+#include "osd/wfbcli.hpp"
+#include "app/app_state.hpp"
 
 // Owns every component of pixelpilot and runs them:
 //   setup()     display, signals, writeback capture, OSD, encoding, worker threads

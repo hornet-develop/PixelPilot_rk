@@ -1,6 +1,6 @@
-#include "command_line.hpp"
-#include "config.hpp"
-#include "parser_helpers.hpp"
+#include "config/command_line.hpp"
+#include "config/config.hpp"
+#include "config/parser_helpers.hpp"
 
 #include "pixelpilot_config.h"
 

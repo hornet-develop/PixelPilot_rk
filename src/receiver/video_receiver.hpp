@@ -10,8 +10,8 @@
 
 #include <rockchip/rk_mpi.h>
 
-#include "../common.h"
-#include "frame_buffers.hpp"
+#include "common/common.h"
+#include "receiver/frame_buffers.hpp"
 
 struct AppState;
 struct DvrConfig;

@@ -7,7 +7,7 @@
 
 #include "spdlog/spdlog.h"
 
-#include "ts_writer.h"
+#include "encoding/dvr/ts_writer.h"
 
 static const uint32_t WRITE_FAIL_WARN_INTERVAL = 300;
 static const uint64_t SYNC_BYTES = 4 * 1024 * 1024;

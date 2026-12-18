@@ -1,7 +1,7 @@
-#include "osd_service.hpp"
+#include "osd/osd_service.hpp"
 
 extern "C" {
-#include "../drm.h"
+#include "display/drm.h"
 }
 
 #include <chrono>
@@ -13,8 +13,8 @@ extern "C" {
 #include <cairo.h>
 #include <spdlog/spdlog.h>
 
-#include "../app/app_state.hpp"
-#include "../display/display.hpp"
+#include "app/app_state.hpp"
+#include "display/display.hpp"
 
 // -----------------------------------------------------------------------------
 // OsdService
@@ -204,5 +204,5 @@ void OsdService::run() {
         refresh();
         last_display_at = std::chrono::steady_clock::now();
     }
-    spdlog::info("OSD thread done.");
+    spdlog::info("[ OsdService ] OSD thread done.");
 }

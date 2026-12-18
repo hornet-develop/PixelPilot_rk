@@ -6,8 +6,8 @@
 #include <string>
 #include <thread>
 
-#include "../config/config.hpp"
-#include "encoder_common.h"
+#include "config/config.hpp"
+#include "encoding/encoder/encoder_common.h"
 
 class Dvr;
 class VideoEncoder;

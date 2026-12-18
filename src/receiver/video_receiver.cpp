@@ -1,6 +1,6 @@
 #define MODULE_TAG "pixelpilot"
 
-#include "video_receiver.hpp"
+#include "receiver/video_receiver.hpp"
 
 #include <cassert>
 #include <cstdlib>
@@ -11,19 +11,19 @@
 #include "spdlog/spdlog.h"
 
 extern "C" {
-#include "../drm.h"
+#include "display/drm.h"
 }
 
-#include "../app/app_state.hpp"
-#include "../config/config.hpp"
-#include "../display/display.hpp"
-#include "../display/writeback_capture.hpp"
-#include "../encoder/encoding_pipeline.hpp"
-#include "../osd/osd_publish.h"
-#include "../rtp_receiver.hpp"
-#include "../scheduling_helper.hpp"
-#include "../time_util.h"
-#include "../wfbcli.hpp"
+#include "app/app_state.hpp"
+#include "config/config.hpp"
+#include "display/display.hpp"
+#include "display/writeback_capture.hpp"
+#include "encoding/encoding_pipeline.hpp"
+#include "osd/osd_publish.h"
+#include "receiver/rtp_receiver.hpp"
+#include "common/scheduling_helper.hpp"
+#include "common/time_util.h"
+#include "osd/wfbcli.hpp"
 
 VideoReceiver::VideoReceiver(AppState &state, Display &display, WritebackCapture &writeback,
                              EncodingPipeline &encoding)
@@ -57,7 +57,7 @@ void VideoReceiver::run(const SystemConfig &system, const DvrConfig &dvr)
     VideoCodec codec = rtp_receiver->get_video_codec();
 
     if (state_.stop_requested.load()) {
-        spdlog::info("Shutdown requested before video stream started; skipping decode setup");
+        spdlog::info("[ VideoReceiver ] Shutdown requested before video stream started; skipping decode setup");
         return;
     }
 
@@ -79,7 +79,7 @@ void VideoReceiver::run(const SystemConfig &system, const DvrConfig &dvr)
         last_demux_output_ms_.store(now);
 
         if (!state_.video_present.load()) {
-            spdlog::info("Video stream detected");
+            spdlog::info("[ VideoReceiver ] Video stream detected");
             state_.video_present.store(true);
         }
 
@@ -115,7 +115,7 @@ void VideoReceiver::run(const SystemConfig &system, const DvrConfig &dvr)
 
             if (!has_video) {
                 if (state_.video_present.load()) {
-                    spdlog::info("Video stream lost (no packets for {} sec)", kNoVideoTimeoutMs / 1000);
+                    spdlog::info("[ VideoReceiver ] Video stream lost (no packets for {} sec)", kNoVideoTimeoutMs / 1000);
                     state_.video_present.store(false);
                     state_.osd_video_size_changed.store(true);
 
@@ -127,14 +127,14 @@ void VideoReceiver::run(const SystemConfig &system, const DvrConfig &dvr)
         }
     }
     rtp_receiver->stop_receiving();
-    spdlog::info("Feeding eos");
+    spdlog::info("[ VideoReceiver ] Feeding eos");
     put_eos();
 }
 
 void VideoReceiver::restart(VideoCodec new_codec)
 {
     codec_changed_.store(true);
-    spdlog::info("Current codec: {} new codec: {}", codec_type_name(codec_), codec_type_name(new_codec));
+    spdlog::info("[ VideoReceiver ] Current codec: {} new codec: {}", codec_type_name(codec_), codec_type_name(new_codec));
     stop();
 
     display_.wake();
@@ -147,7 +147,7 @@ void VideoReceiver::restart(VideoCodec new_codec)
 
     start_frame_thread();
 
-    spdlog::info("MPI restart done");
+    spdlog::info("[ VideoReceiver ] MPI restart done");
 }
 
 void VideoReceiver::clear_video_runtime_facts()
@@ -192,7 +192,7 @@ void VideoReceiver::setup(VideoCodec codec)
     ret = mpi_->control(ctx_, MPP_SET_OUTPUT_TIMEOUT, &block);
     assert(!ret);
 
-    spdlog::info("MPI setup done");
+    spdlog::info("[ VideoReceiver ] MPI setup done");
 }
 
 void VideoReceiver::cleanup()
@@ -218,7 +218,7 @@ void VideoReceiver::cleanup()
     nal_buffer_.clear();
     nal_buffer_.shrink_to_fit();
 
-    spdlog::info("MPI cleanup done");
+    spdlog::info("[ VideoReceiver ] MPI cleanup done");
 }
 
 bool VideoReceiver::feed_packet(void *data, int len)
@@ -237,7 +237,7 @@ bool VideoReceiver::feed_packet(void *data, int len)
         osd_publish_uint_fact("video.decoder_feed_time_ms", NULL, 0, elapsed);
         if (elapsed > 100) {
             decoder_stalled_count_++;
-            spdlog::warn("Cannot feed decoder, stalled {} ?", decoder_stalled_count_);
+            spdlog::warn("[ VideoReceiver ] Cannot feed decoder, stalled {} ?", decoder_stalled_count_);
             return false;
         }
         usleep(2 * 1000);
@@ -265,7 +265,7 @@ void VideoReceiver::reallocate_frame_buffers(uint32_t hor_stride, uint32_t ver_s
                                           uint32_t width, uint32_t height)
 {
     if (frm_grp_) {
-        spdlog::debug("Freeing current mpp_buffer_group");
+        spdlog::debug("[ VideoReceiver ] Freeing current mpp_buffer_group");
 
         // First clean up all DRM resources for existing frames
         frame_buffers_.release();
@@ -290,7 +290,7 @@ void VideoReceiver::set_control_verbose(MppApi *mpi, MppCtx ctx, MpiCmd control,
 {
     RK_U32 res = mpi->control(ctx, control, &enable);
     if (res) {
-        spdlog::warn("Could not set control {} {}", control, enable);
+        spdlog::warn("[ VideoReceiver ] Could not set control {} {}", control, enable);
         assert(false);
     }
 }
@@ -303,7 +303,7 @@ void VideoReceiver::set_decoding_parameters(MppApi *mpi, MppCtx ctx)
     // get default config from decoder context
     int ret = mpi->control(ctx, MPP_DEC_GET_CFG, cfg);
     if (ret) {
-        spdlog::warn("{} failed to get decoder cfg ret {}", ctx, ret);
+        spdlog::warn("[ VideoReceiver ] {} failed to get decoder cfg ret {}", ctx, ret);
         assert(false);
     }
     // split_parse is to enable mpp internal frame spliter when the input
@@ -311,12 +311,12 @@ void VideoReceiver::set_decoding_parameters(MppApi *mpi, MppCtx ctx)
     RK_U32 need_split = 1;
     ret = mpp_dec_cfg_set_u32(cfg, "base:split_parse", need_split);
     if (ret) {
-        spdlog::warn("{} failed to set split_parse ret {}", ctx, ret);
+        spdlog::warn("[ VideoReceiver ] {} failed to set split_parse ret {}", ctx, ret);
         assert(false);
     }
     ret = mpi->control(ctx, MPP_DEC_SET_CFG, cfg);
     if (ret) {
-        spdlog::warn("{} failed to set cfg {} ret {}", ctx, cfg, ret);
+        spdlog::warn("[ VideoReceiver ] {} failed to set cfg {} ret {}", ctx, cfg, ret);
         assert(false);
     }
     int mpp_split_mode = 1;  // Enable split mode
@@ -349,7 +349,7 @@ void VideoReceiver::run_frame_thread()
 
     while (!state_.should_stop()) {
         if (codec_changed_.load()) {
-            spdlog::info("Frame thread exiting due to changed codec.");
+            spdlog::info("[ VideoReceiver ] Frame thread exiting due to changed codec.");
             return;
         }
         assert(!frame);
@@ -369,7 +369,7 @@ void VideoReceiver::run_frame_thread()
             assert(0);
         }
     }
-    spdlog::info("Frame thread done");
+    spdlog::info("[ VideoReceiver ] Frame thread done");
 }
 
 void VideoReceiver::on_info_change(MppFrame frame)
@@ -385,11 +385,11 @@ void VideoReceiver::on_info_change(MppFrame frame)
     MppFrameFormat fmt = mpp_frame_get_fmt(frame);
 
     if (fmt != MPP_FMT_YUV420SP) {
-        spdlog::critical("Unsupported decoder pixel format {} — only 8-bit NV12 is supported", (int)fmt);
+        spdlog::critical("[ VideoReceiver ] Unsupported decoder pixel format {} — only 8-bit NV12 is supported", (int)fmt);
         abort();
     }
 
-    spdlog::info("Frame info changed {}({})x{}({})",
+    spdlog::info("[ VideoReceiver ] Frame info changed {}({})x{}({})",
                  output->video_frm_width, hor_stride, output->video_frm_height, ver_stride);
 
     output->video_fb_x = 0;

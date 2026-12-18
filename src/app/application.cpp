@@ -1,4 +1,4 @@
-#include "application.hpp"
+#include "app/application.hpp"
 
 #include <cassert>
 #include <csignal>
@@ -10,10 +10,10 @@
 #include "spdlog/spdlog.h"
 
 extern "C" {
-#include "../drm.h"
+#include "display/drm.h"
 }
 
-#include "../osd/osd_service.hpp"
+#include "osd/osd_service.hpp"
 #include "pixelpilot_config.h"
 
 namespace {
@@ -94,7 +94,7 @@ int Application::run()
 int Application::setup()
 {
     if (!config_.restream.address.empty() && !config_.restream.socket_path.empty()) {
-        spdlog::error("--restream-address and --restream-socket are mutually exclusive");
+        spdlog::error("[ Application ] --restream-address and --restream-socket are mutually exclusive");
         return -1;
     }
 
@@ -111,7 +111,7 @@ int Application::setup()
         return (drm_ret < 0) ? drm_ret : 0;
     }
     if (drm_ret <= 0) {
-        spdlog::error("Failed to initialize DRM (code {})", drm_ret);
+        spdlog::error("[ Application ] Failed to initialize DRM (code {})", drm_ret);
         remove_pid_file();
         return drm_ret;
     }
@@ -135,8 +135,8 @@ void Application::setup_logging()
         spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [thread %t] [%s:%#] [%^%l%$] %v");
     }
 
-    spdlog::info("PixelPilot Rockchip {}.{}", APP_VERSION_MAJOR, APP_VERSION_MINOR);
-    spdlog::info("vsync: {}", config_.system.vsync);
+    spdlog::info("[ Application ] PixelPilot Rockchip {}.{}", APP_VERSION_MAJOR, APP_VERSION_MINOR);
+    spdlog::info("[ Application ] vsync: {}", config_.system.vsync);
 }
 
 void Application::setup_encoding()
@@ -148,7 +148,7 @@ void Application::setup_encoding()
     if ((dvr_requested || restream_requested) && config_.dvr.osd) {
         writeback = writeback_.setup(display_.fd(), display_.output(), display_.stretch_video());
         if (!writeback) {
-            spdlog::error("--dvr-osd requires DRM writeback capture, which is unavailable - "
+            spdlog::error("[ Application ] --dvr-osd requires DRM writeback capture, which is unavailable - "
                           "encoding disabled (drop --dvr-osd for clean video)");
             dvr_requested = false;
             restream_requested = false;
@@ -196,7 +196,7 @@ void Application::shutdown()
 {
     // Logged here rather than in the signal handler, where logging is not allowed.
     if (int signum = state_.stop_signal.load()) {
-        spdlog::info("Received signal {}", signum);
+        spdlog::info("[ Application ] Received signal {}", signum);
     }
 
     // ---- Threads ----

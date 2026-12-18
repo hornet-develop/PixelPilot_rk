@@ -22,7 +22,7 @@
 #include <msgpack.hpp>
 #include "spdlog/spdlog.h"
 
-#include "wfbcli.hpp"
+#include "osd/wfbcli.hpp"
 extern "C" {
 #include "osd/osd_publish.h"
 }
@@ -560,6 +560,6 @@ void *__WFB_CLI_THREAD__(void *param) {
 		// If we return from handle_server_connection, the server is disconnected
 	}
 
-	spdlog::info("WFB_CLI thread done.");
+	spdlog::info("[ WfbCli ] WFB_CLI thread done.");
 	return nullptr;
 }

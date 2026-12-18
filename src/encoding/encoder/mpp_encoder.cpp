@@ -6,7 +6,7 @@
 
 #include "spdlog/spdlog.h"
 
-#include "mpp_encoder.h"
+#include "encoding/encoder/mpp_encoder.h"
 
 // Backstop only, and a frame COUNT (rc:gop = fps * this), so its real-time interval drifts with the
 // capture rate. The encoder's KEYFRAME_INTERVAL_MS is the active clock and always fires

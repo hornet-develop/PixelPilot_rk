@@ -1,4 +1,4 @@
-#include "frame_buffers.hpp"
+#include "receiver/frame_buffers.hpp"
 
 #include <cassert>
 #include <cerrno>
@@ -7,7 +7,7 @@
 #include <unistd.h>
 
 extern "C" {
-#include "../drm.h"
+#include "display/drm.h"
 }
 
 namespace {

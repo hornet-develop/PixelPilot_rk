@@ -1,6 +1,4 @@
-#include "display.hpp"
-
-#include <cstdio>
+#include "display/display.hpp"
 
 #include <cassert>
 #include <csignal>
@@ -12,15 +10,15 @@
 #include "spdlog/spdlog.h"
 
 extern "C" {
-#include "../drm.h"
+#include "display/drm.h"
 }
 
-#include "../app/app_state.hpp"
-#include "../config/config.hpp"
-#include "../encoder/encoding_pipeline.hpp"
-#include "../osd/osd_publish.h"
-#include "../time_util.h"
-#include "writeback_capture.hpp"
+#include "app/app_state.hpp"
+#include "config/config.hpp"
+#include "encoding/encoding_pipeline.hpp"
+#include "osd/osd_publish.h"
+#include "common/time_util.h"
+#include "display/writeback_capture.hpp"
 
 Display::Display(AppState &state, WritebackCapture &writeback, EncodingPipeline &encoding,
                  bool enable_osd)
@@ -37,7 +35,7 @@ int Display::setup(const SystemConfig &system, bool print_modelist)
 
     int ret = modeset_open(&fd_, "/dev/dri/card0");
     if (ret < 0) {
-        spdlog::warn("modeset_open() =  {}", ret);
+        spdlog::warn("[ Display ] modeset_open() =  {}", ret);
     }
     assert(fd_ >= 0);
     if (print_modelist) {
@@ -49,8 +47,7 @@ int Display::setup(const SystemConfig &system, bool print_modelist)
     output_ = modeset_prepare(fd_, system.screen_width, system.screen_height,
                               system.screen_refresh_rate, system.target_frame_rate);
     if (!output_) {
-        fprintf(stderr,
-                "cannot initialize display. Is display connected? Is --screen-mode correct?\n");
+        spdlog::error("[ Display ] cannot initialize display. Is display connected? Is --screen-mode correct?");
         return kNoDisplay;
     }
     return kSetupOk;
@@ -73,7 +70,7 @@ void Display::cleanup()
     modeset_cleanup(fd_, output_);
     close(fd_);
 
-    spdlog::info("DRM cleanup done");
+    spdlog::info("[ Display ] DRM cleanup done");
 }
 
 int Display::perform_video_modeset(uint32_t fb_id)
@@ -166,18 +163,18 @@ void Display::run()
         hand_off_writeback(job, commit_ret, work->decoding_pts);
         publish_display_facts(*work);
     }
-    spdlog::info("Display thread done");
+    spdlog::info("[ Display ] Display thread done");
 }
 
 // Deferred signal handling: safe to log and to take the DVR queue mutex from here.
 void Display::handle_signal_requests()
 {
     if (state_.dvr_toggle_requested.exchange(false)) {
-        spdlog::info("Received signal {}", SIGUSR1);
+        spdlog::info("[ Display ] Received signal {}", SIGUSR1);
         encoding_.toggle_recording();
     }
     if (state_.vsync_toggled.exchange(false)) {
-        spdlog::info("disable_vsync: {}", state_.vsync_disabled.load());
+        spdlog::info("[ Display ] disable_vsync: {}", state_.vsync_disabled.load());
     }
 }
 

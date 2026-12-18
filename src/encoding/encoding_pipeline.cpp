@@ -1,4 +1,4 @@
-#include "encoding_pipeline.hpp"
+#include "encoding/encoding_pipeline.hpp"
 
 #include <chrono>
 #include <string>
@@ -7,13 +7,13 @@
 #include "spdlog/spdlog.h"
 
 extern "C" {
-#include "../drm.h"
+#include "display/drm.h"
 }
 
-#include "../display/writeback_capture.hpp"
-#include "../dvr/dvr.h"
-#include "../video_restreamer.hpp"
-#include "video_encoder.h"
+#include "display/writeback_capture.hpp"
+#include "encoding/dvr/dvr.h"
+#include "encoding/restream/video_restreamer.hpp"
+#include "encoding/encoder/video_encoder.h"
 
 EncodingPipeline::EncodingPipeline() = default;
 EncodingPipeline::~EncodingPipeline() = default;
@@ -59,7 +59,7 @@ void EncodingPipeline::start(const Config &config, const modeset_output *output,
     try {
         encoder_thread_ = std::thread(&VideoEncoder::__THREAD__, encoder_.get());
     } catch (const std::system_error &e) {
-        spdlog::error("Failed to start the encoder thread ({}), encoding disabled", e.what());
+        spdlog::error("[ EncodingPipeline ] Failed to start the encoder thread ({}), encoding disabled", e.what());
         dvr_.reset();
         restreamer_.reset();
         encoder_.reset();
