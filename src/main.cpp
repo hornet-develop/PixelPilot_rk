@@ -43,6 +43,7 @@ extern "C" {
 #include "osd/osd_publish.h"
 #include "osd/osd_service.hpp"
 #include "wfbcli.hpp"
+#include "wancli.hpp"
 #include "dvr/dvr.h"
 #include "encoder/video_encoder.h"
 #include "video_restreamer.hpp"
@@ -521,6 +522,7 @@ void sig_handler(int signum)
 	spdlog::info("Received signal {}", signum);
 	signal_flag++;
 	wfb_thread_signal++;
+	wan_thread_signal = true;
 }
 
 void sigusr1_handler(int signum) {
@@ -980,7 +982,7 @@ int main(int argc, char **argv)
 	ret = pthread_cond_init(&video_cond, NULL);
 	assert(!ret);
 
-    pthread_t tid_display, tid_encoder, tid_dvr, tid_wfbcli;
+    pthread_t tid_display, tid_encoder, tid_dvr, tid_wfbcli, tid_wancli;
 	bool encoder_thread_started = false;
     bool dvr_thread_started = false;
 	bool dvr_requested = !config.dvr.file_template.empty();
@@ -1084,6 +1086,18 @@ int main(int argc, char **argv)
 		}
     }
 
+    bool wan_thread_started = false;
+    wan_thread_params wan_args{config.system.wan_port, config.system.wan_unit_address};
+    if (config.osd.enabled && config.system.wan_port) {
+        if (wfb_thread_started) {
+            spdlog::warn("WAN stats are ignored: wfb-server stats are enabled");
+        } else {
+            ret = pthread_create(&tid_wancli, NULL, __WAN_CLI_THREAD__, &wan_args);
+            assert(!ret);
+            wan_thread_started = !ret;
+        }
+    }
+
 	////////////////////////////////////////////// MAIN LOOP
 
 	read_video_stream(packet, config.system.listen_address, config.system.listen_port, config.system.socket_path, config.dvr.start);
@@ -1092,6 +1106,12 @@ int main(int argc, char **argv)
 
 	if (config.osd.enabled && wfb_thread_started) {
 		ret = pthread_join(tid_wfbcli, NULL);
+        assert(!ret);
+    }
+
+    if (wan_thread_started) {
+        wan_thread_signal = true;
+        ret = pthread_join(tid_wancli, NULL);
         assert(!ret);
     }
 

@@ -26,6 +26,7 @@ set(SOURCE_FILES
         src/dvr/dvr.cpp
         src/main.cpp
         src/wfbcli.cpp
+        src/wancli.cpp
         src/socket_handler.cpp
         src/config/command_line.cpp
         src/config/config.cpp

@@ -24,6 +24,8 @@ struct SystemConfig {
     bool vsync = true;
 
     uint16_t wfb_port = 8003;
+    uint16_t wan_port = 0;
+    std::string wan_unit_address;
     spdlog::level::level_enum log_level = spdlog::level::info;
 
     bool screensaver_enabled = false;

@@ -89,6 +89,20 @@ int configHandler(void *user, const char *section, const char *name, const char 
             }
             return 1;
         }
+        if (key == "wan_port") {
+            if (!parseInteger(value, 0, std::numeric_limits<uint16_t>::max(), config.system.wan_port)) {
+                return invalidConfigValue("system.wan_port", val, "0..65535");
+            }
+            return 1;
+        }
+        if (key == "wan_unit_address") {
+            struct in_addr address{};
+            if (!val.empty() && inet_pton(AF_INET, value, &address) != 1) {
+                return invalidConfigValue("system.wan_unit_address", val, "IPv4 address");
+            }
+            config.system.wan_unit_address = value;
+            return 1;
+        }
         if (key == "screensaver_enabled") {
             if (!parseBool(val, config.system.screensaver_enabled)) {
                 return invalidConfigValue("system.screensaver_enabled", val, "true|false");

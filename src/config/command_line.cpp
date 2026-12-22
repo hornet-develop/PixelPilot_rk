@@ -83,6 +83,11 @@ constexpr char help_text[] =
     "    --wfb-api-port            - Port of wfb-server for cli statistics. (Default: 8003)\n"
     "                                Use \"0\" to disable this stats\n"
     "\n"
+    "    --wan-api-port <port>     - Port of udp-fec-rx for WAN statistics (0 = disabled, Default: 0)\n"
+    "                                Requires --wfb-api-port 0\n"
+    "\n"
+    "    --wan-unit-address <ip>   - IPv4 address of the unit for round-trip time measurement\n"
+    "\n"
     "    --screensaver-image       - Path to a PNG image to display on the screensaver\n"
     "\n"
     "    --version                 - Show program version\n";
@@ -111,6 +116,8 @@ enum OptionId {
     OPT_DISABLE_VSYNC,
     OPT_SCREEN_MODE_LIST,
     OPT_WFB_API_PORT,
+    OPT_WAN_API_PORT,
+    OPT_WAN_UNIT_ADDRESS,
     OPT_SCREENSAVER_IMG,
     OPT_CONFIG,
     OPT_VERSION
@@ -140,6 +147,8 @@ const struct option long_options[] = {
     {"disable-vsync", no_argument, nullptr, OPT_DISABLE_VSYNC},
     {"screen-mode-list", no_argument, nullptr, OPT_SCREEN_MODE_LIST},
     {"wfb-api-port", required_argument, nullptr, OPT_WFB_API_PORT},
+    {"wan-api-port", required_argument, nullptr, OPT_WAN_API_PORT},
+    {"wan-unit-address", required_argument, nullptr, OPT_WAN_UNIT_ADDRESS},
     {"screensaver-image", required_argument, nullptr, OPT_SCREENSAVER_IMG},
     {"config", required_argument, nullptr, OPT_CONFIG},
     {"version", no_argument, nullptr, OPT_VERSION},
@@ -332,6 +341,21 @@ CommandLineResult parseCommandLine(int argc, char **argv, Config &config) {
                     return invalidArgument("--wfb-api-port", optarg, "0..65535");
                 }
                 break;
+
+            case OPT_WAN_API_PORT: // --wan-api-port
+                if (!parseInteger(optarg, 0, std::numeric_limits<uint16_t>::max(), config.system.wan_port)) {
+                    return invalidArgument("--wan-api-port", optarg, "0..65535");
+                }
+                break;
+
+            case OPT_WAN_UNIT_ADDRESS: { // --wan-unit-address
+                struct in_addr address{};
+                if (inet_pton(AF_INET, optarg, &address) != 1) {
+                    return invalidArgument("--wan-unit-address", optarg, "IPv4 address");
+                }
+                config.system.wan_unit_address = optarg;
+                break;
+            }
 
             case OPT_SCREENSAVER_IMG: { // --screensaver-image
                 const std::filesystem::path image_path = optarg;
