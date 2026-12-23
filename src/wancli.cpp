@@ -244,9 +244,8 @@ void FecStats::publish(uint64_t total, uint64_t recovered, uint64_t skipped) {
     link_up_ = true;
     last_stats_at_ = Clock::now();
 
-    void *batch = osd_batch_init(3);
+    void *batch = osd_batch_init(2);
     osd_add_bool_fact(batch, "wancli.connected", nullptr, 0, true);
-    osd_add_double_fact(batch, "wancli.loss_percent", nullptr, 0, 100.0 * skipped / total);
     osd_add_uint_fact(batch, "wancli.link_level", nullptr, 0, linkLevel(total, recovered, skipped));
     osd_publish_batch(&batch);
 }
@@ -254,10 +253,9 @@ void FecStats::publish(uint64_t total, uint64_t recovered, uint64_t skipped) {
 void FecStats::publishDown() {
     link_up_ = false;
 
-    void *batch = osd_batch_init(3);
+    void *batch = osd_batch_init(2);
     osd_add_bool_fact(batch, "wancli.connected", nullptr, 0, false);
     osd_add_uint_fact(batch, "wancli.link_level", nullptr, 0, LINK_DOWN);
-    osd_add_clear_fact(batch, "wancli.loss_percent", nullptr, 0);
     osd_publish_batch(&batch);
 }
 
