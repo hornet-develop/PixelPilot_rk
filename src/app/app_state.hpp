@@ -2,7 +2,6 @@
 #define APP_STATE_HPP
 
 #include <atomic>
-#include <mutex>
 
 // State shared between pixelpilot's threads. Owned by Application and passed by reference to the
 // components that need it.
@@ -32,9 +31,6 @@ struct AppState {
     // SIGUSR2 flips vsync_disabled and sets vsync_toggled, so the display thread logs the new state.
     std::atomic<bool> vsync_disabled{false};
     std::atomic<bool> vsync_toggled{false};
-
-    // Guards the OSD plane buffer switch (OSD service) against the display thread's atomic commit.
-    std::mutex osd_plane_mutex;
 
     bool should_stop() const { return stop_requested.load() || end_of_stream.load(); }
 };

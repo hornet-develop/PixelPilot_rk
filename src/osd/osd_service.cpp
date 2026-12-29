@@ -1,9 +1,5 @@
 #include "osd/osd_service.hpp"
 
-extern "C" {
-#include "display/drm.h"
-}
-
 #include <chrono>
 #include <mutex>
 #include <pthread.h>
@@ -15,6 +11,7 @@ extern "C" {
 
 #include "app/app_state.hpp"
 #include "display/display.hpp"
+#include "display/drm.hpp"
 
 // -----------------------------------------------------------------------------
 // OsdService
@@ -56,16 +53,7 @@ bool OsdService::init() {
         osd_.loadConfig(params_.config_path);
     }
 
-    modeset_buf *buf = &params_.out->osd_bufs[params_.out->osd_buf_switch];
-    const int ret = modeset_perform_modeset(params_.fd,
-                                            params_.out,
-                                            params_.out->osd_request,
-                                            &params_.out->osd_plane,
-                                            buf->fb,
-                                            buf->width,
-                                            buf->height,
-                                            params_.zpos,
-                                            false);
+    const int ret = params_.display->perform_osd_modeset(params_.zpos);
     if (ret < 0) {
         spdlog::error("Failed to initialize OSD plane");
         return false;
@@ -136,9 +124,9 @@ void OsdService::drainFacts() {
     }
 }
 
-void OsdService::paintBuffer(modeset_buf *buf) {
-    cairo_surface_t *surface =
-        cairo_image_surface_create_for_data(buf->map, CAIRO_FORMAT_ARGB32, buf->width, buf->height, buf->stride);
+void OsdService::paintBuffer(const DrmBuffer &buf) {
+    cairo_surface_t *surface = cairo_image_surface_create_for_data(
+        buf.map(), CAIRO_FORMAT_ARGB32, buf.width(), buf.height(), buf.stride());
     cairo_t *cr = cairo_create(surface);
 
     cairo_save(cr);
@@ -159,17 +147,8 @@ void OsdService::paintBuffer(modeset_buf *buf) {
 }
 
 void OsdService::refresh() {
-    const int buf_idx = params_.out->osd_buf_switch ^ 1;
-    modeset_buf *buf = &params_.out->osd_bufs[buf_idx];
-
-    paintBuffer(buf);
-
-    {
-        std::lock_guard<std::mutex> lock(params_.state->osd_plane_mutex);
-        params_.out->osd_buf_switch = buf_idx;
-    }
-
-    params_.display->post_osd_update();
+    paintBuffer(params_.display->osd_back_buffer());
+    params_.display->present_osd_buffer();
 }
 
 void OsdService::run() {

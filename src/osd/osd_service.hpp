@@ -17,13 +17,9 @@
 
 struct AppState;
 class Display;
-struct modeset_buf;
-struct modeset_output;
+class DrmBuffer;
 
 struct OsdServiceParams {
-    modeset_output *out = nullptr;
-    int fd = -1;
-
     // Must outlive the service (OsdService::stop()).
     AppState *state = nullptr;
     Display *display = nullptr;
@@ -63,7 +59,7 @@ class OsdService {
     void enqueueFacts(std::vector<Fact> facts);
     void drainFacts();
 
-    void paintBuffer(modeset_buf *buf);
+    void paintBuffer(const DrmBuffer &buf);
 
     static std::unique_ptr<OsdService> instance_;
     static std::mutex instance_mutex_;

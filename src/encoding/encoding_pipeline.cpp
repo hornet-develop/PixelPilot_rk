@@ -6,11 +6,6 @@
 
 #include "spdlog/spdlog.h"
 
-extern "C" {
-#include "display/drm.h"
-}
-
-#include "display/writeback_capture.hpp"
 #include "encoding/dvr/dvr.h"
 #include "encoding/restream/video_restreamer.hpp"
 #include "encoding/encoder/video_encoder.h"
@@ -18,29 +13,16 @@ extern "C" {
 EncodingPipeline::EncodingPipeline() = default;
 EncodingPipeline::~EncodingPipeline() = default;
 
-void EncodingPipeline::start(const Config &config, const modeset_output *output,
-                             bool dvr_requested, bool restream_requested, WritebackCapture *writeback)
+void EncodingPipeline::setup(const Config &config, std::unique_ptr<VideoEncoder> encoder, int fps,
+                             bool dvr_requested, bool restream_requested)
 {
-    if (writeback != nullptr) {
-        // Writeback: encode the composited display output at the WB buffers' geometry.
-        encoder_ = std::make_unique<VideoEncoder>(
-            output->mode.vrefresh, config.dvr.bitrate,
-            output->mode.hdisplay, output->mode.vdisplay,
-            writeback->buffer(0).stride,                     // Y stride (NV12)
-            (output->mode.vdisplay + 15) & ~15u,             // matches modeset_create_wb_fb
-            [writeback](int index) { writeback->release(index); });
-    } else {
-        // Decode tap: encode the decoded frame at its native size.
-        encoder_ = std::make_unique<VideoEncoder>(
-            output->mode.vrefresh, config.dvr.bitrate,
-            output->video_frm_width, output->video_frm_height);
-    }
+    encoder_ = std::move(encoder);
 
     if (dvr_requested) {
         dvr_ = std::make_unique<Dvr>(encoder_.get(), config.dvr.file_template,
                                      config.dvr.segment_time_min,
                                      (uint64_t)config.dvr.min_free_mb * 1024 * 1024,
-                                     config.dvr.require_mount, output->mode.vrefresh);
+                                     config.dvr.require_mount, fps);
         encoder_->add_consumer(dvr_.get());
     }
     if (restream_requested) {
@@ -55,7 +37,10 @@ void EncodingPipeline::start(const Config &config, const modeset_output *output,
             restreamer_.reset();
         }
     }
+}
 
+void EncodingPipeline::start()
+{
     try {
         encoder_thread_ = std::thread(&VideoEncoder::__THREAD__, encoder_.get());
     } catch (const std::system_error &e) {

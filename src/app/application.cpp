@@ -9,10 +9,7 @@
 
 #include "spdlog/spdlog.h"
 
-extern "C" {
-#include "display/drm.h"
-}
-
+#include "encoding/encoder/video_encoder.h"
 #include "osd/osd_service.hpp"
 #include "pixelpilot_config.h"
 
@@ -73,8 +70,8 @@ void setup_signal_handlers(AppState &state, bool dvr_configured)
 Application::Application(Config config, bool print_modelist)
     : config_(std::move(config)),
       print_modelist_(print_modelist),
-      display_(state_, writeback_, encoding_, config_.osd.enabled),
-      receiver_(state_, display_, writeback_, encoding_)
+      display_(state_, encoding_, config_.osd.enabled),
+      receiver_(state_, display_, encoding_)
 {
 }
 
@@ -119,8 +116,16 @@ int Application::setup()
     // ---- Signals ----
     setup_signal_handlers(state_, !config_.dvr.file_template.empty());
 
+    // ---- Encoding ----
+    const bool encoding_ready = setup_encoding();
+
     // ---- Threads ----
-    setup_encoding();
+    // OSD service lifetime must cover all threads that publish OSD facts.
+    start_osd();
+
+    if (encoding_ready) {
+        encoding_.start();
+    }
 
     display_.start();
 
@@ -139,14 +144,14 @@ void Application::setup_logging()
     spdlog::info("[ Application ] vsync: {}", config_.system.vsync);
 }
 
-void Application::setup_encoding()
+bool Application::setup_encoding()
 {
     bool dvr_requested = !config_.dvr.file_template.empty();
     bool restream_requested = !config_.restream.address.empty() || !config_.restream.socket_path.empty();
 
     bool writeback = false;
     if ((dvr_requested || restream_requested) && config_.dvr.osd) {
-        writeback = writeback_.setup(display_.fd(), display_.output(), display_.stretch_video());
+        writeback = display_.setup_writeback();
         if (!writeback) {
             spdlog::error("[ Application ] --dvr-osd requires DRM writeback capture, which is unavailable - "
                           "encoding disabled (drop --dvr-osd for clean video)");
@@ -155,21 +160,33 @@ void Application::setup_encoding()
         }
     }
 
-    // OSD service lifetime must cover all threads that publish OSD facts.
-    start_osd();
-
     // The encoder runs whenever some consumer wants frames. Build it if any is configured.
-    if (dvr_requested || restream_requested) {
-        encoding_.start(config_, display_.output(), dvr_requested, restream_requested,
-                        writeback ? &writeback_ : nullptr);
+    if (!dvr_requested && !restream_requested) {
+        return false;
     }
+
+    const drmModeModeInfo &mode = display_.get_drm_mode_info();
+    std::unique_ptr<VideoEncoder> encoder;
+    if (writeback) {
+        // Writeback: encode the composited display output at the WB buffers' geometry.
+        encoder = std::make_unique<VideoEncoder>(
+            mode.vrefresh, config_.dvr.bitrate,
+            mode.hdisplay, mode.vdisplay,
+            display_.writeback_hor_stride(), display_.writeback_ver_stride(),
+            [this](int index) { display_.release_writeback_buffer(index); });
+    } else {
+        // Decode tap: encode the decoded frame at its native size.
+        encoder = std::make_unique<VideoEncoder>(
+            mode.vrefresh, config_.dvr.bitrate,
+            display_.video_width(), display_.video_height());
+    }
+    encoding_.setup(config_, std::move(encoder), mode.vrefresh, dvr_requested, restream_requested);
+    return true;
 }
 
 void Application::start_osd()
 {
     OsdServiceParams params;
-    params.out = display_.output();
-    params.fd = display_.fd();
     params.state = &state_;
     params.display = &display_;
     params.config_path = config_.osd.config_path;
@@ -218,7 +235,6 @@ void Application::shutdown()
     receiver_.cleanup();
 
     // ---- Display ----
-    writeback_.cleanup();
     display_.cleanup();
 
     remove_pid_file();

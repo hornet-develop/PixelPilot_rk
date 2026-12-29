@@ -9,44 +9,85 @@
 
 #include "spdlog/spdlog.h"
 
-extern "C" {
-#include "display/drm.h"
-}
+#include "display/drm.hpp"
 
 #include "app/app_state.hpp"
 #include "config/config.hpp"
 #include "encoding/encoding_pipeline.hpp"
 #include "osd/osd_publish.h"
 #include "common/time_util.h"
-#include "display/writeback_capture.hpp"
 
-Display::Display(AppState &state, WritebackCapture &writeback, EncodingPipeline &encoding,
-                 bool enable_osd)
+Display::Display(AppState &state, EncodingPipeline &encoding, bool enable_osd)
     : state_(state),
-      writeback_(writeback),
       encoding_(encoding),
       enable_osd_(enable_osd)
 {
+}
+
+Display::~Display() = default;
+
+int Display::get_drm_fd() const
+{
+    return drm_->fd();
+}
+
+const drmModeModeInfo &Display::get_drm_mode_info() const
+{
+    return drm_->mode();
+}
+
+void Display::drm_detach_writeback()
+{
+    drm_->detach_writeback();
+}
+
+bool Display::setup_writeback()
+{
+    return writeback_.setup(*drm_, stretch_video_);
+}
+
+bool Display::writeback_capture_enabled() const
+{
+    return writeback_.capture_enabled();
+}
+
+void Display::disable_writeback_capture()
+{
+    writeback_.disable_capture();
+}
+
+uint32_t Display::writeback_hor_stride() const
+{
+    return writeback_.buffer(0).stride();
+}
+
+uint32_t Display::writeback_ver_stride() const
+{
+    return drm_writeback_ver_stride(drm_->mode().vdisplay);
+}
+
+void Display::release_writeback_buffer(int index)
+{
+    writeback_.release(index);
 }
 
 int Display::setup(const SystemConfig &system, bool print_modelist)
 {
     stretch_video_ = system.stretch_video;
 
-    int ret = modeset_open(&fd_, "/dev/dri/card0");
-    if (ret < 0) {
-        spdlog::warn("[ Display ] modeset_open() =  {}", ret);
-    }
-    assert(fd_ >= 0);
+    static constexpr const char *kDrmNode = "/dev/dri/card0";
     if (print_modelist) {
-        modeset_print_modes(fd_);
-        close(fd_);
+        drm_print_modes(kDrmNode);
         return kModeListPrinted;
     }
 
-    output_ = modeset_prepare(fd_, system.screen_width, system.screen_height,
-                              system.screen_refresh_rate, system.target_frame_rate);
-    if (!output_) {
+    DrmModeRequest request;
+    request.width = system.screen_width;
+    request.height = system.screen_height;
+    request.vrefresh = system.screen_refresh_rate;
+    request.target_frame_rate = system.target_frame_rate;
+    drm_ = Drm::create(kDrmNode, request);
+    if (!drm_) {
         spdlog::error("[ Display ] cannot initialize display. Is display connected? Is --screen-mode correct?");
         return kNoDisplay;
     }
@@ -55,29 +96,45 @@ int Display::setup(const SystemConfig &system, bool print_modelist)
 
 void Display::cleanup()
 {
-    restore_planes_zpos(fd_, output_);
-    drmModeSetCrtc(fd_,
-                   output_->saved_crtc->crtc_id,
-                   output_->saved_crtc->buffer_id,
-                   output_->saved_crtc->x,
-                   output_->saved_crtc->y,
-                   &output_->connector.id,
-                   1,
-                   &output_->saved_crtc->mode);
-    drmModeFreeCrtc(output_->saved_crtc);
-    drmModeAtomicFree(output_->video_request);
-    drmModeAtomicFree(output_->osd_request);
-    modeset_cleanup(fd_, output_);
-    close(fd_);
+    // Writeback first: detach the connector and free its buffers before the planes are restored.
+    writeback_.cleanup();
+    drm_->restore_planes_zpos();
+    drm_->restore_saved_crtc();
+    drm_.reset();  // frees every DRM object and buffer, then closes the device
 
     spdlog::info("[ Display ] DRM cleanup done");
 }
 
 int Display::perform_video_modeset(uint32_t fb_id)
 {
-    return modeset_perform_modeset(fd_, output_, output_->video_request, &output_->video_plane,
-                                   fb_id, output_->video_frm_width, output_->video_frm_height,
-                                   kVideoZpos, stretch_video_);
+    return drm_->perform_video_modeset(fb_id, video_width_.load(), video_height_.load(),
+                                       kVideoZpos, stretch_video_);
+}
+
+int Display::perform_osd_modeset(int zpos)
+{
+    return drm_->perform_osd_modeset(osd_front_, zpos);
+}
+
+void Display::set_video_size(uint32_t width, uint32_t height)
+{
+    video_width_.store(width);
+    video_height_.store(height);
+}
+
+const DrmBuffer &Display::osd_back_buffer() const
+{
+    // osd_front_ is written only by the OSD thread, the caller, so no lock is needed to read it.
+    return drm_->osd_buffer(osd_front_ ^ 1);
+}
+
+void Display::present_osd_buffer()
+{
+    {
+        std::lock_guard<std::mutex> lock(osd_plane_mutex_);
+        osd_front_ ^= 1;
+    }
+    post_osd_update();
 }
 
 void Display::start()
@@ -149,15 +206,13 @@ void Display::run()
         WritebackJob job;
         int commit_ret;
         {
-            std::lock_guard<std::mutex> lock(state_.osd_plane_mutex);
-            modeset_output *output = output_;
-            int ret = set_drm_object_property(output->video_request, &output->osd_plane, "FB_ID",
-                                              output->osd_bufs[output->osd_buf_switch].fb);
+            std::lock_guard<std::mutex> lock(osd_plane_mutex_);
+            int ret = drm_->set_osd_fb(osd_front_);
             assert(ret > 0);
 
             arm_writeback(*work, flags, job);
 
-            commit_ret = drmModeAtomicCommit(fd_, output->video_request, flags, NULL);
+            commit_ret = drm_->commit_video_request(flags);
         }
 
         hand_off_writeback(job, commit_ret, work->decoding_pts);
@@ -180,24 +235,21 @@ void Display::handle_signal_requests()
 
 uint32_t Display::prepare_commit(const DisplayWork &work)
 {
-    modeset_output *output = output_;
-
     // create new video_request
-    drmModeAtomicFree(output->video_request);
-    output->video_request = drmModeAtomicAlloc();
+    drm_->reset_video_request();
 
     // show DRM FB in plane
     uint32_t flags = DRM_MODE_ATOMIC_NONBLOCK;
     if (work.fb_id != 0) {
         flags = state_.vsync_disabled.load() ? DRM_MODE_ATOMIC_NONBLOCK : DRM_MODE_ATOMIC_ALLOW_MODESET;
-        int ret = set_drm_object_property(output->video_request, &output->video_plane, "FB_ID", work.fb_id);
+        int ret = drm_->set_video_fb(work.fb_id);
         assert(ret > 0);
     }
     return flags;
 }
 
 // DVR writeback (WYSIWYG) capture. The writeback connector is routed to the CRTC once, at
-// startup (modeset_attach_writeback), and stays routed for the whole run. Per captured
+// startup (Drm::attach_writeback), and stays routed for the whole run. Per captured
 // frame we only queue a writeback job (FB + out fence); routing is never touched, so the
 // kernel never sets connectors_changed and never turns this into a modeset. Frames we do
 // not capture simply carry no writeback properties at all: the connector state is then
@@ -218,13 +270,11 @@ void Display::arm_writeback(const DisplayWork &work, uint32_t &flags, WritebackJ
         return;
     }
 
-    modeset_output *output = output_;
-    if (modeset_arm_writeback(output, output->video_request,
-                              writeback_.buffer(job.index).fb, &job.out_fence) < 0) {
+    if (drm_->arm_writeback(writeback_.buffer(job.index).fb(), &job.out_fence) < 0) {
         writeback_.release(job.index);
         job.index = -1;
         if (wb_arm_fails_++ % WritebackCapture::kArmFailWarnInterval == 0) {
-            spdlog::warn("[ Encoder ] modeset_arm_writeback failed, skipping capture ({} times)",
+            spdlog::warn("[ Encoder ] arm_writeback failed, skipping capture ({} times)",
                          wb_arm_fails_);
         }
     } else {
@@ -245,8 +295,8 @@ void Display::hand_off_writeback(const WritebackJob &job, int commit_ret, uint64
     if (commit_ret == 0) {
         wb_commit_fails_ = 0;
         enc_frame_info dfi{};
-        dfi.prime_fd   = writeback_.buffer(job.index).prime_fd;
-        dfi.buf_size   = writeback_.buffer(job.index).size;
+        dfi.prime_fd   = writeback_.buffer(job.index).prime_fd();
+        dfi.buf_size   = writeback_.buffer(job.index).size();
         dfi.pts        = decoding_pts;
         dfi.fence_fd   = job.out_fence;
         dfi.wb_index   = job.index;
@@ -275,8 +325,7 @@ void Display::publish_display_facts(const DisplayWork &work)
     uint64_t decode_and_handover_display_ms = get_time_ms() - work.decoding_pts;
     osd_publish_uint_fact("video.decode_and_handover_ms", NULL, 0, decode_and_handover_display_ms);
     if (state_.osd_video_size_changed.exchange(false)) {
-        modeset_output *output = output_;
-        osd_publish_uint_fact("video.width", NULL, 0, output->video_frm_width);
-        osd_publish_uint_fact("video.height", NULL, 0, output->video_frm_height);
+        osd_publish_uint_fact("video.width", NULL, 0, video_width_.load());
+        osd_publish_uint_fact("video.height", NULL, 0, video_height_.load());
     }
 }

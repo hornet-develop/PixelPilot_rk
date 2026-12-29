@@ -6,7 +6,6 @@
 #include "config/config.hpp"
 #include "receiver/video_receiver.hpp"
 #include "display/display.hpp"
-#include "display/writeback_capture.hpp"
 #include "encoding/encoding_pipeline.hpp"
 #include "osd/wfbcli.hpp"
 #include "app/app_state.hpp"
@@ -17,7 +16,7 @@
 //   shutdown()  stop everything in the order the hardware and the threads require
 //
 // The components share state only through the objects owned here (AppState, Display,
-// WritebackCapture, ...), passed to them by reference. Members are declared so that everything a
+// EncodingPipeline, ...), passed to them by reference. Members are declared so that everything a
 // component refers to is constructed before it.
 class Application {
 public:
@@ -32,7 +31,7 @@ private:
     // Returns 0 to continue, otherwise the exit code to return.
     int setup();
     void setup_logging();
-    void setup_encoding();
+    bool setup_encoding();
     void start_osd();
     void start_wfb_cli();
     void shutdown();
@@ -42,7 +41,6 @@ private:
 
     AppState state_;
 
-    WritebackCapture writeback_;
     EncodingPipeline encoding_;
     Display display_;
     VideoReceiver receiver_;

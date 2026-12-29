@@ -10,14 +10,9 @@
 
 #include "spdlog/spdlog.h"
 
-extern "C" {
-#include "display/drm.h"
-}
-
 #include "app/app_state.hpp"
 #include "config/config.hpp"
 #include "display/display.hpp"
-#include "display/writeback_capture.hpp"
 #include "encoding/encoding_pipeline.hpp"
 #include "osd/osd_publish.h"
 #include "receiver/rtp_receiver.hpp"
@@ -25,9 +20,8 @@ extern "C" {
 #include "common/time_util.h"
 #include "osd/wfbcli.hpp"
 
-VideoReceiver::VideoReceiver(AppState &state, Display &display, WritebackCapture &writeback,
-                             EncodingPipeline &encoding)
-    : state_(state), display_(display), writeback_(writeback), encoding_(encoding)
+VideoReceiver::VideoReceiver(AppState &state, Display &display, EncodingPipeline &encoding)
+    : state_(state), display_(display), encoding_(encoding)
 {
 }
 
@@ -167,7 +161,7 @@ void VideoReceiver::clear_video_runtime_facts()
 void VideoReceiver::setup(VideoCodec codec)
 {
     codec_ = codec;
-    frame_buffers_.set_drm_fd(display_.fd());
+    frame_buffers_.set_drm_fd(display_.get_drm_fd());
 
     MppCodingType mpp_type = MPP_VIDEO_CodingHEVC;
     if (codec_ == VideoCodec::H264) {
@@ -374,12 +368,11 @@ void VideoReceiver::run_frame_thread()
 
 void VideoReceiver::on_info_change(MppFrame frame)
 {
-    modeset_output *output = display_.output();
-
-    uint32_t prev_frm_width = output->video_frm_width;
-    uint32_t prev_frm_height = output->video_frm_height;
-    output->video_frm_width = mpp_frame_get_width(frame);
-    output->video_frm_height = mpp_frame_get_height(frame);
+    const uint32_t prev_frm_width = display_.video_width();
+    const uint32_t prev_frm_height = display_.video_height();
+    const uint32_t frm_width = mpp_frame_get_width(frame);
+    const uint32_t frm_height = mpp_frame_get_height(frame);
+    display_.set_video_size(frm_width, frm_height);
     RK_U32 hor_stride = mpp_frame_get_hor_stride(frame);
     RK_U32 ver_stride = mpp_frame_get_ver_stride(frame);
     MppFrameFormat fmt = mpp_frame_get_fmt(frame);
@@ -390,34 +383,27 @@ void VideoReceiver::on_info_change(MppFrame frame)
     }
 
     spdlog::info("[ VideoReceiver ] Frame info changed {}({})x{}({})",
-                 output->video_frm_width, hor_stride, output->video_frm_height, ver_stride);
+                 frm_width, hor_stride, frm_height, ver_stride);
 
-    output->video_fb_x = 0;
-    output->video_fb_y = 0;
-    output->video_fb_width = output->mode.hdisplay;
-    output->video_fb_height = output->mode.vdisplay;
+    osd_publish_uint_fact("video.width", NULL, 0, frm_width);
+    osd_publish_uint_fact("video.height", NULL, 0, frm_height);
 
-    osd_publish_uint_fact("video.width", NULL, 0, output->video_frm_width);
-    osd_publish_uint_fact("video.height", NULL, 0, output->video_frm_height);
-
-    reallocate_frame_buffers(hor_stride, ver_stride,
-                                      output->video_frm_width, output->video_frm_height);
+    reallocate_frame_buffers(hor_stride, ver_stride, frm_width, frm_height);
 
     const uint32_t first_fb = frame_buffers_[0].fb_id;
     int ret = display_.perform_video_modeset(first_fb);
-    if (ret < 0 && writeback_.capture_enabled()) {
+    if (ret < 0 && display_.writeback_capture_enabled()) {
         spdlog::error("[ Encoder ] modeset failed with writeback attached - detaching, DVR and restreaming disabled");
-        modeset_detach_writeback(display_.fd(), output);
-        writeback_.disable_capture();
+        display_.drm_detach_writeback();
+        display_.disable_writeback_capture();
         encoding_.disable_recording("writeback capture unavailable (display preserved)");
         ret = display_.perform_video_modeset(first_fb);
     }
     assert(ret >= 0);
 
     // encoder setup: a resolution change rebuilds the encoder (and rolls the DVR to a new file)
-    if (prev_frm_width != output->video_frm_width ||
-        prev_frm_height != output->video_frm_height) {
-        encoding_.video_size_changed(output->video_frm_width, output->video_frm_height);
+    if (prev_frm_width != frm_width || prev_frm_height != frm_height) {
+        encoding_.video_size_changed(frm_width, frm_height);
     }
 }
 
@@ -434,8 +420,6 @@ void VideoReceiver::on_frame(MppFrame frame)
         return;
     }
 
-    modeset_output *output = display_.output();
-    output->video_poc = mpp_frame_get_poc(frame);
     uint64_t feed_data_ts = mpp_frame_get_pts(frame);
 
     MppBufferInfo info;
@@ -452,8 +436,8 @@ void VideoReceiver::on_frame(MppFrame frame)
     // output on the display thread instead, so skip it here.
     enc_frame_info dfi{};
     dfi.prime_fd   = buffers[i].prime_fd;
-    dfi.width      = output->video_frm_width;
-    dfi.height     = output->video_frm_height;
+    dfi.width      = display_.video_width();
+    dfi.height     = display_.video_height();
     dfi.hor_stride = mpp_frame_get_hor_stride(frame);
     dfi.ver_stride = mpp_frame_get_ver_stride(frame);
     dfi.buf_size   = dfi.hor_stride * dfi.ver_stride * 2;

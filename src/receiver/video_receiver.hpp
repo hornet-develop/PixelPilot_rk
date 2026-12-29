@@ -18,7 +18,6 @@ struct DvrConfig;
 struct SystemConfig;
 class Display;
 class EncodingPipeline;
-class WritebackCapture;
 
 // Receives the RTP video stream, decodes it with the Rockchip MPP hardware decoder (H.264 / H.265)
 // into DRM-backed buffers and hands the frames to the display (and, in decode-tap mode, to the
@@ -30,8 +29,7 @@ public:
     static constexpr std::size_t kReadBufSize = 1024 * 1024;
     static constexpr uint64_t kNoVideoTimeoutMs = 15000;
 
-    VideoReceiver(AppState &state, Display &display, WritebackCapture &writeback,
-                  EncodingPipeline &encoding);
+    VideoReceiver(AppState &state, Display &display, EncodingPipeline &encoding);
     VideoReceiver(const VideoReceiver &) = delete;
     VideoReceiver &operator=(const VideoReceiver &) = delete;
 
@@ -77,7 +75,6 @@ private:
 
     AppState &state_;
     Display &display_;
-    WritebackCapture &writeback_;
     EncodingPipeline &encoding_;
 
     MppCtx         ctx_ = nullptr;

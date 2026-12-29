@@ -5,11 +5,12 @@
 #include <atomic>
 #include <cstdint>
 
-extern "C" {
-#include "display/drm.h"
-}
+#include "display/drm.hpp"
 
 // DVR writeback (WYSIWYG) capture: the DRM writeback connector and its buffer pool.
+//
+// The NV12 buffers themselves are DRM resources owned by Drm; this class owns only the pool
+// bookkeeping (which buffer is in flight) and the capture on/off state.
 //
 // The VOP writes the composited display output (video + OSD planes) into these NV12 buffers, which
 // cycle between the display thread (producer) and the encoder thread (consumer, which hands a slot
@@ -24,7 +25,7 @@ public:
 
     // Find the writeback connector, allocate the buffers and attach the connector to the CRTC.
     // On success capture is enabled.
-    bool setup(int drm_fd, modeset_output *output, bool stretch_video);
+    bool setup(Drm &drm, bool stretch_video);
     void cleanup();
 
     // Display thread: claim a free buffer, or -1 if all are in flight.
@@ -32,7 +33,7 @@ public:
     // Encoder thread (via its release callback) or display thread: return a buffer to the pool.
     void release(int index);
 
-    const modeset_buf &buffer(int index) const { return bufs_[index]; }
+    const DrmBuffer &buffer(int index) const { return drm_->writeback_buffer(index); }
 
     // True while writeback capture is in use; latched off when the writeback path fails.
     bool capture_enabled() const { return capture_enabled_.load(); }
@@ -42,11 +43,7 @@ public:
     WritebackCapture &operator=(const WritebackCapture &) = delete;
 
 private:
-    void free_buffers(int count);
-
-    int drm_fd_ = -1;
-    modeset_output *output_ = nullptr;
-    std::array<modeset_buf, kBufferCount> bufs_{};
+    Drm *drm_ = nullptr;
     std::array<std::atomic<bool>, kBufferCount> busy_{};
     std::atomic<bool> capture_enabled_{false};
     bool ready_ = false;

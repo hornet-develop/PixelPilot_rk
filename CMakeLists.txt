@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(SOURCE_FILES 
-        src/display/drm.c
+        src/display/drm.cpp
         src/osd/osd_publish.cpp
         src/osd/osd_service.cpp
         src/receiver/rtp_codec_detector.cpp

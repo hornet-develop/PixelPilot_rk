@@ -12,8 +12,6 @@
 class Dvr;
 class VideoEncoder;
 class VideoRestreamer;
-class WritebackCapture;
-struct modeset_output;
 
 // The hardware encoder and its consumers (DVR recording, restreaming), with their threads.
 class EncodingPipeline {
@@ -27,11 +25,13 @@ public:
     EncodingPipeline(const EncodingPipeline &) = delete;
     EncodingPipeline &operator=(const EncodingPipeline &) = delete;
 
-    // Build the encoder with the requested consumers and start their threads. A non-null
-    // `writeback` selects capture of the composited display output instead of the decoded frames;
-    // it must outlive the encoder.
-    void start(const Config &config, const modeset_output *output,
-               bool dvr_requested, bool restream_requested, WritebackCapture *writeback);
+    // Take the encoder (decode-tap or writeback, built by the caller) and build the requested
+    // consumers (DVR, restreamer). No threads are started. `fps` is the display refresh rate.
+    void setup(const Config &config, std::unique_ptr<VideoEncoder> encoder, int fps,
+               bool dvr_requested, bool restream_requested);
+
+    // Start the encoder thread and, if a DVR is configured, the DVR thread.
+    void start();
 
     // Finalize the recording, stop and join the encoder thread, then wait up to kDvrExitTimeoutS
     // for the DVR thread. A DVR thread stuck in storage I/O is left for finish().

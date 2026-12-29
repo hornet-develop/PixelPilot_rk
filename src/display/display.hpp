@@ -1,17 +1,23 @@
 #ifndef DISPLAY_HPP
 #define DISPLAY_HPP
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
 
+#include <xf86drmMode.h>
+
+#include "display/writeback_capture.hpp"
+
 struct AppState;
 struct SystemConfig;
 class EncodingPipeline;
-class WritebackCapture;
-struct modeset_output;
+class DrmBuffer;
+class Drm;
 
 // The DRM device and the output (connector + CRTC + video/OSD planes) pixelpilot draws to, and the
 // thread that commits decoded frames and OSD buffers to it and queues writeback capture for the DVR.
@@ -23,21 +29,49 @@ public:
     static constexpr int kModeListPrinted = 0;
     static constexpr int kNoDisplay = -2;
 
-    Display(AppState &state, WritebackCapture &writeback, EncodingPipeline &encoding,
-            bool enable_osd);
+    Display(AppState &state, EncodingPipeline &encoding, bool enable_osd);
+    ~Display();
     Display(const Display &) = delete;
     Display &operator=(const Display &) = delete;
 
     int setup(const SystemConfig &system, bool print_modelist);
 
-    // Restore the saved CRTC and release all DRM objects. The writeback pool must be torn down first.
+    // Tear down writeback capture, restore the saved CRTC and release all DRM objects.
     void cleanup();
+
+    // DRM device fd, for allocating frame buffers on it.
+    int get_drm_fd() const;
+    // Display mode the output was set up with.
+    const drmModeModeInfo &get_drm_mode_info() const;
+    // Route the writeback connector off the CRTC (writeback failure fallback).
+    void drm_detach_writeback();
+
+    // ---- Writeback capture (DVR with OSD) ----
+    // Find the writeback connector, allocate its buffers and attach it. True if capture is enabled.
+    bool setup_writeback();
+    // True while writeback capture is in use; latched off when the writeback path fails.
+    bool writeback_capture_enabled() const;
+    void disable_writeback_capture();
+    // Geometry of the NV12 writeback buffers, for the encoder.
+    uint32_t writeback_hor_stride() const;
+    uint32_t writeback_ver_stride() const;
+    // Encoder thread: hand a writeback buffer back to the pool.
+    void release_writeback_buffer(int index);
 
     // Show `fb_id` on the video plane at the current video frame size.
     int perform_video_modeset(uint32_t fb_id);
+    // Show the current OSD front buffer on the OSD plane at `zpos`.
+    int perform_osd_modeset(int zpos);
 
-    int fd() const { return fd_; }
-    modeset_output *output() const { return output_; }
+    // Decoded video frame size. Frame thread writes it, the display and encoder read it.
+    void set_video_size(uint32_t width, uint32_t height);
+    uint32_t video_width() const { return video_width_.load(); }
+    uint32_t video_height() const { return video_height_.load(); }
+
+    // OSD thread: the buffer to paint next (the one not on screen).
+    const DrmBuffer &osd_back_buffer() const;
+    // OSD thread: make the back buffer the front one and ask the display thread to show it.
+    void present_osd_buffer();
 
     bool stretch_video() const { return stretch_video_; }
 
@@ -81,13 +115,20 @@ private:
     void publish_display_facts(const DisplayWork &work);
 
     AppState &state_;
-    WritebackCapture &writeback_;
     EncodingPipeline &encoding_;
     const bool enable_osd_;
 
-    int fd_ = 0;
-    modeset_output *output_ = nullptr;
+    std::unique_ptr<Drm> drm_;
+    WritebackCapture writeback_;
     bool stretch_video_ = false;
+
+    std::atomic<uint32_t> video_width_{0};
+    std::atomic<uint32_t> video_height_{0};
+
+    // OSD double buffer: index of the buffer on screen. Written by the OSD thread under
+    // osd_plane_mutex_, read by the display thread under it while building its commit.
+    std::mutex osd_plane_mutex_;
+    int osd_front_ = 0;
 
     std::mutex mutex_;
     std::condition_variable cond_;
