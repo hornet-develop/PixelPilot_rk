@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include <arpa/inet.h>
+
 #include <spdlog/spdlog.h>
 
 namespace {
@@ -185,6 +187,25 @@ bool OsdConfigLoader::loadWidget(const Json &widget, WidgetCommon params) {
         return osd_.addWidget(std::move(params.id),
                               std::make_unique<IconTplStatusWidget>(x, y, icon, tpl, num_args),
                               std::move(params.matchers));
+    }
+    if (type == "PingWidget") {
+        if (num_args != 0) {
+            spdlog::error("Widget '{}': 'facts' must be empty", name);
+            return false;
+        }
+        const auto address = widget.at("address").get<std::string>();
+        in_addr ip_address{};
+        if (inet_pton(AF_INET, address.c_str(), &ip_address) != 1) {
+            spdlog::error("Widget '{}': invalid IPv4 address '{}'", name, address);
+            return false;
+        }
+        const auto icon_path = widget.at("icon_path").get<std::string>();
+        cairo_surface_t *icon = openIcon(name, assets_dir_, icon_path);
+        if (!icon) {
+            return false;
+        }
+        return osd_.addWidget(
+            std::move(params.id), std::make_unique<PingWidget>(x, y, icon, ip_address), std::move(params.matchers));
     }
     if (type == "DvrStatusWidget") {
         const auto icon_path = widget.at("icon_path").get<std::string>();

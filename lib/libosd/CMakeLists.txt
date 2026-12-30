@@ -16,6 +16,7 @@ add_library(osd STATIC
     source/widgets/status.cpp
     source/widgets/text.cpp
     source/widgets/video.cpp
+    source/helpers/pinger.cpp
     source/helpers/running_average.cpp
 )
 

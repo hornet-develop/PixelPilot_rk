@@ -82,6 +82,51 @@ void IconTplStatusWidget::setInactiveStyle() {
 }
 
 // -----------------------------------------------------------------------------
+// PingWidget
+// -----------------------------------------------------------------------------
+
+PingWidget::PingWidget(int pos_x, int pos_y, cairo_surface_t *icon, in_addr address)
+    : Widget(pos_x, pos_y), icon_(0, 0, icon), text_(0, 0, "- ms"), pinger_(address) {
+    updateState();
+}
+
+void PingWidget::measure(cairo_t *cr) {
+    measureChild(icon_, cr);
+    measureChild(text_, cr);
+    setSize(icon_.width() + SPACING + text_.width(), std::max(icon_.height(), text_.height()));
+}
+
+void PingWidget::draw(cairo_t *cr) {
+    pinger_.update();
+    updateState();
+
+    const auto [x, y] = xy(cr);
+    icon_.drawAt(cr, x, y - 20);
+    text_.drawAt(cr, x + icon_.width() + SPACING, y);
+}
+
+void PingWidget::updateState() {
+    const auto rtt = pinger_.roundTripTime();
+    if (rtt) {
+        setColors({1.0, 1.0, 1.0, 1.0}, {0.0, 0.0, 0.0, 1.0});
+        text_.setText(std::to_string(rtt->count()) + " ms");
+    } else {
+        setColors({0.4, 0.4, 0.44, 1.0}, {0.0, 0.0, 0.0, 0.4});
+        text_.setText("- ms");
+    }
+    if (text_.measureDirty()) {
+        invalidateMeasure();
+    }
+}
+
+void PingWidget::setColors(const CairoColor &fill, const CairoColor &outline) {
+    icon_.setFillColor(fill);
+    icon_.setOutlineColor(outline);
+    text_.setFillColor(fill);
+    text_.setOutlineColor(outline);
+}
+
+// -----------------------------------------------------------------------------
 // DvrStatusWidget
 // -----------------------------------------------------------------------------
 

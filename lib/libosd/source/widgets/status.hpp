@@ -2,11 +2,14 @@
 #define OSD_WIDGETS_STATUS_HPP
 
 #include "base.hpp"
+#include "helpers/pinger.hpp"
 #include "icon.hpp"
 #include "text.hpp"
 
 #include <cstdint>
 #include <string>
+
+#include <netinet/in.h>
 
 class IconStatusWidget : public IconWidget {
   public:
@@ -37,6 +40,25 @@ class IconTplStatusWidget : public Widget {
 
     IconWidget icon_;
     TplTextWidget text_;
+};
+
+class PingWidget : public Widget {
+  public:
+    PingWidget(int pos_x, int pos_y, cairo_surface_t *icon, in_addr address);
+
+    void measure(cairo_t *cr) override;
+    void draw(cairo_t *cr) override;
+
+  private:
+    void updateState();
+    void setColors(const CairoColor &fill, const CairoColor &outline);
+
+    static constexpr int SPACING = 9;
+
+    IconWidget icon_;
+    TextWidget text_;
+
+    Pinger pinger_;
 };
 
 class DvrStatusWidget : public IconWidget {
